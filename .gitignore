@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+pinbot.db
+pinbot.db-wal
+pinbot.db-shm
+app/static/uploads/*
+!app/static/uploads/.gitkeep

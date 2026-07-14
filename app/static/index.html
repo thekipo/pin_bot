@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>PinBot Navigation</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20260306b" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div class="grid-bg"></div>
+  <main class="app">
+    <header class="hero">
+      <h1 id="app-title">Навигация канала</h1>
+      <p id="user-line">Загрузка...</p>
+    </header>
+
+    <section id="locked" class="panel hidden">
+      <h2 id="locked-title">Доступ закрыт</h2>
+      <p id="locked-text">Мы не видим вас среди участников канала.</p>
+      <div class="locked-actions">
+        <a id="join-link" class="btn" target="_blank" rel="noopener">Вступить в канал</a>
+        <button id="recheck-access" class="btn ghost hidden">Я вступил</button>
+      </div>
+    </section>
+
+    <section id="content" class="panel hidden">
+      <div class="row">
+        <h2 id="categories-title">Категории</h2>
+        <div class="top-actions">
+          <button id="favorites-toggle" class="btn ghost hidden">Избранное</button>
+          <button id="admin-toggle" class="btn ghost hidden">Админ-режим</button>
+        </div>
+      </div>
+      <div id="categories-view">
+        <div id="tag-filters" class="tag-filters hidden"></div>
+        <div id="categories" class="categories-grid"></div>
+        <div id="inline-add-category-section" class="panel-internal hidden">
+          <h3>Добавить категорию</h3>
+          <div class="admin-actions">
+            <button id="toggle-add-category" class="btn ghost">+ Добавить категорию</button>
+          </div>
+          <div id="add-category-form" class="admin-block hidden">
+            <div class="field">
+              <label class="field-label" for="new-category-title">Название категории</label>
+              <input id="new-category-title" placeholder="Например: Полезные посты" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="new-category-description">Описание категории</label>
+              <textarea id="new-category-description" rows="3" placeholder="Кратко опишите, что внутри категории"></textarea>
+            </div>
+            <div class="field">
+              <label class="field-label" for="new-category-image">URL фонового изображения карточки (wide 16:9, tile 1:1)</label>
+              <input id="new-category-image" placeholder="https://site.com/category-bg.jpg" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="new-category-image-file">Или загрузите фон карточки файлом</label>
+              <input id="new-category-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" />
+              <div class="admin-actions">
+                <button class="btn ghost" type="button" data-bot-upload-target="#new-category-image" data-bot-upload-label="фон категории">Загрузить через бота</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="new-category-banner">URL баннера категории (8:3)</label>
+              <input id="new-category-banner" placeholder="https://site.com/category-banner.jpg" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="new-category-banner-file">Или загрузите баннер файлом</label>
+              <input id="new-category-banner-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" />
+              <div class="admin-actions">
+                <button class="btn ghost" type="button" data-bot-upload-target="#new-category-banner" data-bot-upload-label="баннер категории">Загрузить через бота</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="new-category-style">Вид карточки категории</label>
+              <select id="new-category-style">
+                <option value="wide">Широкая (во всю ширину)</option>
+                <option value="tile">Квадрат (2 в ряд)</option>
+              </select>
+            </div>
+            <div class="admin-actions">
+              <button id="create-category" class="btn save-btn">Добавить категорию</button>
+              <button id="cancel-add-category" class="btn ghost">Отмена</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="category-view" class="hidden">
+        <button id="back-to-categories" class="btn ghost">← Назад к категориям</button>
+        <article id="category-page" class="category-page"></article>
+      </div>
+    </section>
+
+    <section id="admin" class="panel hidden">
+      <h2 id="admin-title">Управление</h2>
+      <p id="admin-error" class="error hidden"></p>
+      <div class="admin-section">
+        <h3>Режим просмотра</h3>
+        <p class="admin-hint">Можно увидеть Mini App глазами обычного пользователя.</p>
+        <button id="toggle-user-preview" class="btn ghost">Смотреть как пользователь</button>
+      </div>
+
+      <div class="admin-section">
+        <h3>Тексты и фон приложения</h3>
+        <div class="admin-block">
+          <div class="settings-fold">
+            <div class="row settings-fold-head">
+              <h4>Тексты интерфейса</h4>
+              <button id="toggle-text-settings" class="btn ghost" type="button">Показать тексты</button>
+            </div>
+            <div id="text-settings-collapsible" class="settings-fold-body hidden">
+              <div class="field">
+                <label class="field-label" for="settings-app-title">Заголовок приложения</label>
+                <input id="settings-app-title" placeholder="Например: Навигация канала" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-locked-title">Заголовок блока без доступа</label>
+                <input id="settings-locked-title" placeholder="Например: Доступ закрыт" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-locked-text">Текст блока без доступа</label>
+                <textarea id="settings-locked-text" rows="3" placeholder="Например: Мы не видим вас среди участников канала."></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-join-button-text">Текст кнопки «Вступить в канал»</label>
+                <input id="settings-join-button-text" placeholder="Например: Вступить в канал" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-recheck-button-text">Текст кнопки «Я вступил»</label>
+                <input id="settings-recheck-button-text" placeholder="Например: Я вступил" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-categories-title">Заголовок блока категорий</label>
+                <input id="settings-categories-title" placeholder="Например: Категории" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-item-count-label">Подпись счетчика на карточке категории</label>
+                <input id="settings-item-count-label" placeholder="Например: Пунктов" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-items-section-title">Заголовок блока пунктов внутри категории</label>
+                <input id="settings-items-section-title" placeholder="Например: Пункты" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-favorites-button-text">Текст кнопки «Избранное»</label>
+                <input id="settings-favorites-button-text" placeholder="Например: Избранное" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-favorites-title-text">Заголовок страницы избранного</label>
+                <input id="settings-favorites-title-text" placeholder="Например: Избранные пункты" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-back-to-categories-text">Текст кнопки «Назад к категориям»</label>
+                <input id="settings-back-to-categories-text" placeholder="Например: ← Назад к категориям" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-tag-filters-title">Заголовок подборок по тегам</label>
+                <input id="settings-tag-filters-title" placeholder="Например: Подборки по тегам" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-tag-all-text">Текст фильтра «Все»</label>
+                <input id="settings-tag-all-text" placeholder="Например: Все" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-progress-label-text">Подпись прогресса на карточке</label>
+                <input id="settings-progress-label-text" placeholder="Например: Прогресс" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-progress-page-title-text">Заголовок блока прогресса в категории</label>
+                <input id="settings-progress-page-title-text" placeholder="Например: Прогресс чтения" />
+              </div>
+            </div>
+          </div>
+          <div class="settings-fold">
+            <div class="row settings-fold-head">
+              <h4>Шрифты</h4>
+              <button id="toggle-font-settings" class="btn ghost" type="button">Показать шрифты</button>
+            </div>
+            <div id="font-settings-collapsible" class="settings-fold-body hidden">
+              <div class="field">
+                <label class="field-label" for="settings-body-font-choice">Шрифт основного текста</label>
+                <select id="settings-body-font-choice">
+                  <option value="manrope">Manrope</option>
+                  <option value="trebuchet">Trebuchet MS</option>
+                  <option value="georgia">Georgia</option>
+                  <option value="arial">Arial</option>
+                  <option value="courier">Courier New</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-body-font-label">Название своего шрифта для текста</label>
+                <input id="settings-body-font-label" placeholder="Например: Sora Custom" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-body-font-url">URL своего шрифта для текста</label>
+                <input id="settings-body-font-url" placeholder="/static/uploads/font.woff2" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-body-font-file">Или загрузите файл шрифта текста (.ttf, .otf, .woff, .woff2)</label>
+                <input id="settings-body-font-file" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-heading-font-choice">Шрифт заголовков</label>
+                <select id="settings-heading-font-choice">
+                  <option value="manrope">Manrope</option>
+                  <option value="trebuchet">Trebuchet MS</option>
+                  <option value="georgia">Georgia</option>
+                  <option value="arial">Arial</option>
+                  <option value="courier">Courier New</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-heading-font-label">Название своего шрифта для заголовков</label>
+                <input id="settings-heading-font-label" placeholder="Например: Clash Display" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-heading-font-url">URL своего шрифта для заголовков</label>
+                <input id="settings-heading-font-url" placeholder="/static/uploads/font.woff2" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="settings-heading-font-file">Или загрузите файл шрифта заголовков (.ttf, .otf, .woff, .woff2)</label>
+                <input id="settings-heading-font-file" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" />
+              </div>
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input id="settings-show-progress-enabled" type="checkbox" checked />
+            <span>Показывать прогресс-бар по категориям</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="settings-show-tags-enabled" type="checkbox" checked />
+            <span>Показывать теги и подборки по тегам</span>
+          </label>
+          <div class="field">
+            <label class="field-label" for="settings-main-bg">URL фонового изображения приложения (опционально)</label>
+            <input id="settings-main-bg" placeholder="https://site.com/bg.jpg" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="settings-main-bg-file">Или загрузите файл фона</label>
+            <input id="settings-main-bg-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" />
+            <div class="admin-actions">
+              <button class="btn ghost" type="button" data-bot-upload-target="#settings-main-bg" data-bot-upload-label="фон приложения">Загрузить через бота</button>
+            </div>
+          </div>
+          <button id="save-settings" class="btn save-btn">Сохранить тексты и фон</button>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <div class="row">
+          <h3>Статистика кликов</h3>
+          <button id="toggle-click-stats" class="btn ghost">Показать статистику</button>
+        </div>
+        <p class="admin-hint">Показывает популярные категории и пункты, а также слабые места.</p>
+        <div id="click-stats-collapsible" class="hidden">
+          <div id="click-stats" class="stats-wrap">
+            <p class="stats-empty">Загрузка статистики...</p>
+          </div>
+          <div class="admin-actions">
+            <button id="open-full-click-stats" class="btn ghost">Перейти к полному анализу</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <div class="row">
+          <h3>Все Логи Mini App</h3>
+          <button id="toggle-debug-log" class="btn ghost" type="button">Показать логи</button>
+        </div>
+        <p class="admin-hint">Это общий клиентский лог Mini App: события интерфейса, ошибки JavaScript, ответы API и загрузки. Пока блок свернут, лог не собирается.</p>
+        <div id="debug-log-collapsible" class="hidden">
+          <div class="top-actions">
+            <button id="copy-debug-log" class="btn ghost" type="button">Скопировать лог</button>
+            <button id="clear-debug-log" class="btn ghost" type="button">Очистить лог</button>
+          </div>
+          <textarea id="debug-log" class="debug-log" rows="12" readonly placeholder="Лог появится здесь"></textarea>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <h3>Добавить категорию (если категорий еще нет)</h3>
+        <p class="admin-hint">Когда появится хотя бы одна категория, добавление будет доступно под блоком «Категории».</p>
+        <div class="admin-actions">
+          <button id="toggle-add-category-fallback" class="btn ghost">+ Добавить категорию</button>
+        </div>
+        <div id="add-category-form-fallback" class="admin-block hidden">
+          <div class="field">
+            <label class="field-label" for="new-category-title-fallback">Название категории</label>
+            <input id="new-category-title-fallback" placeholder="Например: Полезные посты" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-category-description-fallback">Описание категории</label>
+            <textarea id="new-category-description-fallback" rows="3" placeholder="Кратко опишите, что внутри категории"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-category-image-fallback">URL фонового изображения карточки (wide 16:9, tile 1:1)</label>
+            <input id="new-category-image-fallback" placeholder="https://site.com/category-bg.jpg" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-category-image-file-fallback">Или загрузите фон карточки файлом</label>
+            <input id="new-category-image-file-fallback" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" />
+            <div class="admin-actions">
+              <button class="btn ghost" type="button" data-bot-upload-target="#new-category-image-fallback" data-bot-upload-label="фон категории">Загрузить через бота</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-category-banner-fallback">URL баннера категории (8:3)</label>
+            <input id="new-category-banner-fallback" placeholder="https://site.com/category-banner.jpg" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-category-banner-file-fallback">Или загрузите баннер файлом</label>
+            <input id="new-category-banner-file-fallback" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif" />
+            <div class="admin-actions">
+              <button class="btn ghost" type="button" data-bot-upload-target="#new-category-banner-fallback" data-bot-upload-label="баннер категории">Загрузить через бота</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-category-style-fallback">Вид карточки категории</label>
+            <select id="new-category-style-fallback">
+              <option value="wide">Широкая (во всю ширину)</option>
+              <option value="tile">Квадрат (2 в ряд)</option>
+            </select>
+          </div>
+          <div class="admin-actions">
+            <button id="create-category-fallback" class="btn save-btn">Добавить категорию</button>
+            <button id="cancel-add-category-fallback" class="btn ghost">Отмена</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="stats-page" class="panel hidden">
+      <div class="row">
+        <h2>Полный анализ</h2>
+        <button id="close-full-click-stats" class="btn ghost">← Назад</button>
+      </div>
+      <div id="click-stats-full-content" class="stats-wrap">
+        <p class="stats-empty">Загрузка полного анализа...</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <script src="/static/app.js?v=20260306b"></script>
+</body>
+</html>
