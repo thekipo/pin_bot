@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     dev_username: str = Field(default="local_admin", alias="DEV_USERNAME")
     dev_is_subscriber: bool = Field(default=True, alias="DEV_IS_SUBSCRIBER")
     dev_is_admin: bool = Field(default=True, alias="DEV_IS_ADMIN")
+    init_data_max_age_seconds: int = Field(default=86400, ge=1, alias="INIT_DATA_MAX_AGE_SECONDS")
+    init_data_max_future_skew_seconds: int = Field(default=60, ge=0, alias="INIT_DATA_MAX_FUTURE_SKEW_SECONDS")
 
     @property
     def admin_id_set(self) -> set[int]:

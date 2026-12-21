@@ -10,12 +10,16 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, W
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app import db
+from app import main as api_main
 from app.config import settings
-from app.main import UPLOAD_DIR, _normalize_uploaded_image
 
 logger = logging.getLogger(__name__)
 
 dp = Dispatcher()
+
+
+def _is_admin_user(user_id: int) -> bool:
+    return user_id in settings.admin_id_set
 
 
 def _mini_app_back_markup() -> InlineKeyboardMarkup:
@@ -24,17 +28,32 @@ def _mini_app_back_markup() -> InlineKeyboardMarkup:
     )
 
 
-async def _store_telegram_image(bot: Bot, file_id: str, file_name: str | None, content_type: str | None) -> tuple[str, str | None]:
+async def _store_telegram_image(
+    bot: Bot,
+    file_id: str,
+    file_name: str | None,
+    content_type: str | None,
+) -> tuple[str, str | None]:
     telegram_file = await bot.get_file(file_id)
+    file_size = getattr(telegram_file, "file_size", None)
+    if isinstance(file_size, int) and file_size > api_main.MAX_BOT_DOWNLOAD_BYTES:
+        raise api_main.UploadValidationError("File is too large")
     buffer = BytesIO()
     await bot.download_file(telegram_file.file_path, destination=buffer)
     raw = buffer.getvalue()
-    suffix = Path(file_name or telegram_file.file_path or "").suffix.lower()
-    raw, suffix = _normalize_uploaded_image(raw, suffix, content_type)
-    filename = f"{uuid4().hex}{suffix}"
-    target = UPLOAD_DIR / filename
-    target.write_bytes(raw)
-    return f"/static/uploads/{filename}", file_name
+    if len(raw) > api_main.MAX_BOT_DOWNLOAD_BYTES:
+        raise api_main.UploadValidationError("File is too large")
+
+    suffix = Path(file_name or getattr(telegram_file, "file_path", "") or "").suffix.lower()
+    allowed_suffixes = api_main.IMAGE_EXTENSIONS | api_main.FONT_EXTENSIONS
+    declared_name = file_name if suffix in allowed_suffixes else None
+    processed, extension = api_main._prepare_upload(raw, declared_name, content_type)
+
+    api_main.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    stored_name = f"{uuid4().hex}{extension}"
+    target = api_main.UPLOAD_DIR / stored_name
+    target.write_bytes(processed)
+    return f"/static/uploads/{stored_name}", file_name
 
 
 @dp.message(CommandStart())
@@ -42,14 +61,30 @@ async def start(message: Message) -> None:
     parts = (message.text or "").split(maxsplit=1)
     start_arg = parts[1].strip() if len(parts) > 1 else ""
     if start_arg.startswith("upload_"):
+        if not _is_admin_user(message.from_user.id):
+            logger.warning("Rejected bot upload start from non-admin user_id=%s", message.from_user.id)
+            await message.answer(
+                "Запрос на загрузку не найден или принадлежит другому администратору.",
+                reply_markup=_mini_app_back_markup(),
+            )
+            return
         token = start_arg.removeprefix("upload_")
         request = await db.get_bot_upload_request(token=token)
         if not request or request["user_id"] != message.from_user.id:
-            await message.answer("Запрос на загрузку не найден или принадлежит другому администратору.", reply_markup=_mini_app_back_markup())
+            await message.answer(
+                "Запрос на загрузку не найден или принадлежит другому администратору.",
+                reply_markup=_mini_app_back_markup(),
+            )
             return
         if request["status"] == "completed" and request.get("asset_url"):
             await message.answer(
                 "Этот файл уже загружен. Вернитесь в Mini App и выберите результат.",
+                reply_markup=_mini_app_back_markup(),
+            )
+            return
+        if request["status"] != "pending":
+            await message.answer(
+                "Запрос на загрузку больше не активен. Создайте новый запрос в Mini App.",
                 reply_markup=_mini_app_back_markup(),
             )
             return
@@ -69,6 +104,11 @@ async def receive_photo(message: Message, bot: Bot) -> None:
     pending = await db.get_pending_bot_upload_request_for_user(message.from_user.id)
     if not pending:
         return
+    if not _is_admin_user(message.from_user.id):
+        logger.warning("Rejected bot photo upload from non-admin user_id=%s", message.from_user.id)
+        await db.mark_bot_upload_failed(pending["token"], "Недостаточно прав для загрузки файла.")
+        await message.answer("Недостаточно прав для загрузки файла.", reply_markup=_mini_app_back_markup())
+        return
     try:
         photo = message.photo[-1]
         asset_url, file_name = await _store_telegram_image(bot, photo.file_id, "telegram-photo.jpg", "image/jpeg")
@@ -77,16 +117,28 @@ async def receive_photo(message: Message, bot: Bot) -> None:
             "Фото сохранено. Вернитесь в Mini App, URL подтянется автоматически.",
             reply_markup=_mini_app_back_markup(),
         )
-    except Exception as exc:
+    except api_main.UploadValidationError as exc:
+        logger.warning("Rejected bot photo upload for user_id=%s: %s", message.from_user.id, exc.message)
+        await db.mark_bot_upload_failed(pending["token"], exc.message)
+        await message.answer(f"Не удалось обработать фото: {exc.message}", reply_markup=_mini_app_back_markup())
+    except Exception:
         logger.exception("Failed to process uploaded photo for user_id=%s", message.from_user.id)
-        await db.mark_bot_upload_failed(pending["token"], str(exc))
-        await message.answer(f"Не удалось обработать фото: {exc}", reply_markup=_mini_app_back_markup())
+        await db.mark_bot_upload_failed(pending["token"], "Не удалось обработать фото.")
+        await message.answer(
+            "Не удалось обработать фото. Попробуйте JPG или PNG.",
+            reply_markup=_mini_app_back_markup(),
+        )
 
 
 @dp.message(F.document)
 async def receive_document(message: Message, bot: Bot) -> None:
     pending = await db.get_pending_bot_upload_request_for_user(message.from_user.id)
     if not pending:
+        return
+    if not _is_admin_user(message.from_user.id):
+        logger.warning("Rejected bot document upload from non-admin user_id=%s", message.from_user.id)
+        await db.mark_bot_upload_failed(pending["token"], "Недостаточно прав для загрузки файла.")
+        await message.answer("Недостаточно прав для загрузки файла.", reply_markup=_mini_app_back_markup())
         return
     document = message.document
     if not document or not (document.mime_type or "").startswith("image/"):
@@ -99,10 +151,17 @@ async def receive_document(message: Message, bot: Bot) -> None:
             "Изображение сохранено. Вернитесь в Mini App, URL подтянется автоматически.",
             reply_markup=_mini_app_back_markup(),
         )
-    except Exception as exc:
+    except api_main.UploadValidationError as exc:
+        logger.warning("Rejected bot document upload for user_id=%s: %s", message.from_user.id, exc.message)
+        await db.mark_bot_upload_failed(pending["token"], exc.message)
+        await message.answer(f"Не удалось обработать файл: {exc.message}", reply_markup=_mini_app_back_markup())
+    except Exception:
         logger.exception("Failed to process uploaded document for user_id=%s", message.from_user.id)
-        await db.mark_bot_upload_failed(pending["token"], str(exc))
-        await message.answer(f"Не удалось обработать файл: {exc}", reply_markup=_mini_app_back_markup())
+        await db.mark_bot_upload_failed(pending["token"], "Не удалось обработать файл.")
+        await message.answer(
+            "Не удалось обработать файл. Попробуйте JPG или PNG.",
+            reply_markup=_mini_app_back_markup(),
+        )
 
 
 async def run_bot() -> None:

@@ -50,6 +50,11 @@ DEFAULT_APP_SETTINGS = {
 }
 
 BOOL_SETTING_KEYS = {"show_progress_enabled", "show_tags_enabled"}
+BOOL_TRUE_VALUES = {"1", "true", "yes", "on", "y", "t"}
+BOOL_FALSE_VALUES = {"0", "false", "no", "off", "n", "f", ""}
+CLICK_DEDUPE_WINDOW_SECONDS = 5
+BOT_UPLOAD_PENDING_MAX_AGE_MINUTES = 30
+BOT_UPLOAD_RETENTION_HOURS = 24
 
 
 def _encode_setting_value(value: object) -> str | None:
@@ -64,16 +69,71 @@ def _decode_setting_value(key: str, raw: str | None) -> object:
     if raw is None:
         return DEFAULT_APP_SETTINGS.get(key)
     if key in BOOL_SETTING_KEYS:
-        return raw == "1"
+        return _coerce_bool(raw)
     return raw
+
+
+def _coerce_bool(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in BOOL_TRUE_VALUES:
+            return True
+        if normalized in BOOL_FALSE_VALUES:
+            return False
+        return bool(normalized)
+    return bool(value)
 
 
 @asynccontextmanager
 async def _connect():
     async with aiosqlite.connect(settings.db_path) as db:
         await db.execute("PRAGMA foreign_keys = ON")
+        await db.execute("PRAGMA busy_timeout = 5000")
         await db.execute("PRAGMA journal_mode = WAL")
         yield db
+
+
+async def _backfill_settings(db: aiosqlite.Connection) -> None:
+    """Ensure every default setting key exists in settings_kv.
+
+    Existing keys are never overwritten, so partial migrations heal safely.
+    Missing keys are copied from the legacy ``app_settings`` row when it
+    exists (migration only; the legacy table is never queried at runtime).
+    """
+    cursor = await db.execute("SELECT key, value FROM settings_kv")
+    existing = {row[0]: row[1] for row in await cursor.fetchall()}
+
+    legacy_row = None
+    legacy_table_cursor = await db.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'"
+    )
+    if await legacy_table_cursor.fetchone():
+        db.row_factory = aiosqlite.Row
+        try:
+            legacy_cursor = await db.execute("SELECT * FROM app_settings WHERE id = 1")
+            legacy_row = await legacy_cursor.fetchone()
+        finally:
+            db.row_factory = None
+
+    rows_to_insert: list[tuple[str, str | None]] = []
+    for key, default in DEFAULT_APP_SETTINGS.items():
+        if key in existing:
+            continue
+        value = default
+        if legacy_row is not None and key in legacy_row.keys() and legacy_row[key] is not None:
+            value = legacy_row[key]
+        if key in BOOL_SETTING_KEYS:
+            value = _coerce_bool(value)
+        rows_to_insert.append((key, _encode_setting_value(value)))
+
+    if rows_to_insert:
+        await db.executemany("INSERT INTO settings_kv (key, value) VALUES (?, ?)", rows_to_insert)
+        if legacy_row is not None:
+            logger.info("Backfilled %d setting(s) into settings_kv from legacy app_settings", len(rows_to_insert))
 
 
 async def init_db() -> None:
@@ -183,37 +243,30 @@ async def init_db() -> None:
             await db.execute("ALTER TABLE items ADD COLUMN image_url TEXT")
         if "tags" not in item_columns:
             await db.execute("ALTER TABLE items ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
-        settings_kv_count = await db.execute("SELECT COUNT(*) FROM settings_kv")
-        settings_kv_existing = await settings_kv_count.fetchone()
-        if settings_kv_existing and settings_kv_existing[0] == 0:
-            seed = dict(DEFAULT_APP_SETTINGS)
-            legacy_table_cursor = await db.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'"
-            )
-            if await legacy_table_cursor.fetchone():
-                db.row_factory = aiosqlite.Row
-                legacy_cursor = await db.execute("SELECT * FROM app_settings WHERE id = 1")
-                legacy_row = await legacy_cursor.fetchone()
-                db.row_factory = None
-                if legacy_row:
-                    for key in seed:
-                        if key in legacy_row.keys() and legacy_row[key] is not None:
-                            value = legacy_row[key]
-                            seed[key] = bool(value) if key in BOOL_SETTING_KEYS else value
-                    logger.info("Migrated app_settings from legacy table into settings_kv")
-            await db.executemany(
-                "INSERT INTO settings_kv (key, value) VALUES (?, ?)",
-                [(key, _encode_setting_value(value)) for key, value in seed.items()],
-            )
+        await _backfill_settings(db)
         await db.execute("CREATE INDEX IF NOT EXISTS idx_items_category_id ON items(category_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_favorites_user_id ON favorites(user_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_favorites_item_id ON favorites(item_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_item_views_user_id ON item_views(user_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_item_views_item_id ON item_views(item_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_item_click_events_item_id ON item_click_events(item_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_item_click_events_user_id ON item_click_events(user_id)")
+        await db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_item_click_events_user_item_time "
+            "ON item_click_events(user_id, item_id, clicked_at)"
+        )
         await db.execute(
             """
             DELETE FROM items
             WHERE category_id NOT IN (SELECT id FROM categories)
             """
+        )
+        await db.execute(
+            """
+            DELETE FROM bot_upload_requests
+            WHERE created_at < datetime('now', ?)
+            """,
+            (f"-{BOT_UPLOAD_RETENTION_HOURS} hours",),
         )
         await db.commit()
 
@@ -232,29 +285,29 @@ async def fetch_categories_with_items() -> list[dict]:
         )
         category_rows = await categories_cursor.fetchall()
 
+        # Fetch all items in one query instead of one query per category (N+1).
+        items_cursor = await db.execute(
+            """
+            SELECT id, title, post_url, description, image_url, sort_order
+                   , tags, category_id
+            FROM items
+            ORDER BY category_id, sort_order, id
+            """
+        )
+        items_by_category: dict[int, list[dict]] = {}
+        for item in await items_cursor.fetchall():
+            item_dict = dict(item)
+            category_id = item_dict.pop("category_id")
+            raw_tags = item_dict.get("tags") or "[]"
+            try:
+                parsed = json.loads(raw_tags)
+                item_dict["tags"] = [str(x).strip() for x in parsed if str(x).strip()] if isinstance(parsed, list) else []
+            except (json.JSONDecodeError, TypeError):
+                item_dict["tags"] = []
+            items_by_category.setdefault(category_id, []).append(item_dict)
+
         result = []
         for row in category_rows:
-            items_cursor = await db.execute(
-                """
-                SELECT id, title, post_url, description, image_url, sort_order
-                       , tags
-                FROM items
-                WHERE category_id = ?
-                ORDER BY sort_order, id
-                """,
-                (row["id"],),
-            )
-            item_rows = await items_cursor.fetchall()
-            items_payload = []
-            for item in item_rows:
-                item_dict = dict(item)
-                raw_tags = item_dict.get("tags") or "[]"
-                try:
-                    parsed = json.loads(raw_tags)
-                    item_dict["tags"] = [str(x).strip() for x in parsed if str(x).strip()] if isinstance(parsed, list) else []
-                except json.JSONDecodeError:
-                    item_dict["tags"] = []
-                items_payload.append(item_dict)
             result.append(
                 {
                     "id": row["id"],
@@ -265,7 +318,7 @@ async def fetch_categories_with_items() -> list[dict]:
                     "description": row["description"],
                     "card_style": row["card_style"],
                     "show_progress": bool(row["show_progress"]),
-                    "items": items_payload,
+                    "items": items_by_category.get(row["id"], []),
                 }
             )
         return result
@@ -415,9 +468,21 @@ async def log_item_click(user_id: int, item_id: int) -> bool:
         exists = await exists_cursor.fetchone()
         if not exists:
             return False
+        # Ignore repeated clicks from the same user on the same item within a
+        # short window so rapid taps or retries cannot inflate click stats.
         await db.execute(
-            "INSERT INTO item_click_events (user_id, item_id) VALUES (?, ?)",
-            (user_id, item_id),
+            """
+            INSERT INTO item_click_events (user_id, item_id)
+            SELECT ?, ?
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM item_click_events
+                WHERE user_id = ?
+                  AND item_id = ?
+                  AND clicked_at > datetime('now', ?)
+            )
+            """,
+            (user_id, item_id, user_id, item_id, f"-{CLICK_DEDUPE_WINDOW_SECONDS} seconds"),
         )
         await db.commit()
         return True
@@ -436,6 +501,24 @@ async def fetch_click_stats(full: bool = False, summary_limit: int = 10) -> dict
             """
         )
         totals_row = await totals_cursor.fetchone()
+
+        overall_cursor = await db.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM categories) AS total_categories,
+                (SELECT COUNT(*) FROM items) AS total_items,
+                (SELECT COUNT(*) FROM item_views) AS total_views,
+                (SELECT COUNT(*) FROM favorites) AS total_favorites,
+                (SELECT COUNT(*) FROM (
+                    SELECT user_id FROM favorites
+                    UNION
+                    SELECT user_id FROM item_views
+                    UNION
+                    SELECT user_id FROM item_click_events
+                )) AS total_users
+            """
+        )
+        overall_row = await overall_cursor.fetchone()
 
         categories_query = """
             WITH
@@ -458,6 +541,14 @@ async def fetch_click_stats(full: bool = False, summary_limit: int = 10) -> dict
                 FROM items i
                 LEFT JOIN favorites f ON f.item_id = i.id
                 GROUP BY i.category_id
+              ),
+              view_stats AS (
+                SELECT i.category_id,
+                       COUNT(iv.user_id) AS total_views,
+                       COUNT(DISTINCT iv.user_id) AS viewed_users
+                FROM items i
+                LEFT JOIN item_views iv ON iv.item_id = i.id
+                GROUP BY i.category_id
               )
             SELECT
               c.id,
@@ -465,11 +556,14 @@ async def fetch_click_stats(full: bool = False, summary_limit: int = 10) -> dict
               COALESCE(cs.clicks, 0) AS clicks,
               COALESCE(cs.unique_users, 0) AS unique_users,
               COALESCE(fs.favorites_marks, 0) AS favorites_marks,
-              COALESCE(ic.items_count, 0) AS items_count
+              COALESCE(ic.items_count, 0) AS items_count,
+              COALESCE(vs.total_views, 0) AS total_views,
+              COALESCE(vs.viewed_users, 0) AS viewed_users
             FROM categories c
             LEFT JOIN item_counts ic ON ic.category_id = c.id
             LEFT JOIN click_stats cs ON cs.category_id = c.id
             LEFT JOIN favorite_stats fs ON fs.category_id = c.id
+            LEFT JOIN view_stats vs ON vs.category_id = c.id
             ORDER BY clicks DESC, c.sort_order ASC, c.id ASC
         """
         if not full:
@@ -515,6 +609,11 @@ async def fetch_click_stats(full: bool = False, summary_limit: int = 10) -> dict
         return {
             "total_clicks": int(totals_row["total_clicks"] if totals_row else 0),
             "unique_users": int(totals_row["unique_users"] if totals_row else 0),
+            "total_categories": int(overall_row["total_categories"] if overall_row else 0),
+            "total_items": int(overall_row["total_items"] if overall_row else 0),
+            "total_views": int(overall_row["total_views"] if overall_row else 0),
+            "total_favorites": int(overall_row["total_favorites"] if overall_row else 0),
+            "total_users": int(overall_row["total_users"] if overall_row else 0),
             "is_full": bool(full),
             "summary_limit": int(summary_limit),
             "top_categories": categories,
@@ -623,11 +722,54 @@ async def get_category_assets(category_id: int) -> dict | None:
         return dict(row) if row else None
 
 
+async def get_category(category_id: int) -> dict | None:
+    async with _connect() as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            """
+            SELECT id, title, background_image, banner_image, description, card_style, show_progress
+            FROM categories
+            WHERE id = ?
+            """,
+            (category_id,),
+        )
+        row = await cursor.fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["show_progress"] = bool(result["show_progress"])
+        return result
+
+
 async def get_item_asset(item_id: int) -> str | None:
     async with _connect() as db:
         cursor = await db.execute("SELECT image_url FROM items WHERE id = ?", (item_id,))
         row = await cursor.fetchone()
         return row[0] if row else None
+
+
+async def get_item(item_id: int) -> dict | None:
+    async with _connect() as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            """
+            SELECT id, category_id, title, post_url, description, image_url, tags
+            FROM items
+            WHERE id = ?
+            """,
+            (item_id,),
+        )
+        row = await cursor.fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        raw_tags = result.get("tags") or "[]"
+        try:
+            parsed = json.loads(raw_tags)
+            result["tags"] = [str(x).strip() for x in parsed if str(x).strip()] if isinstance(parsed, list) else []
+        except (json.JSONDecodeError, TypeError):
+            result["tags"] = []
+        return result
 
 
 async def get_item_assets_by_category(category_id: int) -> list[str]:
@@ -641,25 +783,26 @@ async def get_item_assets_by_category(category_id: int) -> list[str]:
 
 
 async def is_asset_in_use(asset_url: str) -> bool:
+    if not asset_url:
+        return False
     async with _connect() as db:
         cursor = await db.execute(
             """
             SELECT 1
             FROM categories
             WHERE background_image = ? OR banner_image = ?
-            UNION
+            UNION ALL
             SELECT 1
             FROM items
             WHERE image_url = ?
-            UNION
+            UNION ALL
             SELECT 1
-            FROM app_settings
-            WHERE main_background_image = ?
-               OR body_font_url = ?
-               OR heading_font_url = ?
+            FROM settings_kv
+            WHERE key IN ('main_background_image', 'body_font_url', 'heading_font_url')
+              AND value = ?
             LIMIT 1
             """,
-            (asset_url, asset_url, asset_url, asset_url, asset_url, asset_url),
+            (asset_url, asset_url, asset_url, asset_url),
         )
         row = await cursor.fetchone()
         return row is not None
@@ -667,6 +810,17 @@ async def is_asset_in_use(asset_url: str) -> bool:
 
 async def create_bot_upload_request(token: str, user_id: int, kind: str = "image") -> None:
     async with _connect() as db:
+        # Only one pending bot upload per user: cancel any older pending one.
+        await db.execute(
+            """
+            UPDATE bot_upload_requests
+            SET status = 'failed',
+                error_text = 'superseded',
+                completed_at = CURRENT_TIMESTAMP
+            WHERE user_id = ? AND status = 'pending'
+            """,
+            (user_id,),
+        )
         await db.execute(
             """
             INSERT INTO bot_upload_requests (token, user_id, kind, status)
@@ -677,8 +831,25 @@ async def create_bot_upload_request(token: str, user_id: int, kind: str = "image
         await db.commit()
 
 
+async def _expire_stale_pending_uploads(db: aiosqlite.Connection) -> None:
+    cursor = await db.execute(
+        """
+        UPDATE bot_upload_requests
+        SET status = 'failed',
+            error_text = 'expired',
+            completed_at = CURRENT_TIMESTAMP
+        WHERE status = 'pending'
+          AND created_at < datetime('now', ?)
+        """,
+        (f"-{BOT_UPLOAD_PENDING_MAX_AGE_MINUTES} minutes",),
+    )
+    if cursor.rowcount:
+        await db.commit()
+
+
 async def get_bot_upload_request(token: str, user_id: int | None = None) -> dict | None:
     async with _connect() as db:
+        await _expire_stale_pending_uploads(db)
         db.row_factory = aiosqlite.Row
         if user_id is None:
             cursor = await db.execute(
@@ -738,6 +909,7 @@ async def mark_bot_upload_failed(token: str, error_text: str) -> bool:
 
 async def get_pending_bot_upload_request_for_user(user_id: int) -> dict | None:
     async with _connect() as db:
+        await _expire_stale_pending_uploads(db)
         db.row_factory = aiosqlite.Row
         cursor = await db.execute(
             """
