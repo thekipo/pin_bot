@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json",
+  // Plain static Mini App (no bundler): the build output is public/.
+  "static": {
+    "source": "public",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self'; frame-src https://telegram.org; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
+          "Referrer-Policy": "same-origin",
+          "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        }
+      }
+    ]
+  },
+  // Maintenance task: expire stale bot uploads and sweep orphan rows/assets.
+  "schedules": {
+    "cleanup": { "task": "cleanup", "cron": "*/30 * * * *" }
+  }
+}

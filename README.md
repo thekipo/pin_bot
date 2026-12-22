@@ -69,6 +69,13 @@ app/
     vendor/             SortableJS (локальная копия)
     uploads/            загруженные изображения и шрифты
 tests/                  pytest-тесты backend/API
+AGENTS.md               памятка для AI-агентов: структура, проверки, грабли, деплой
+serverless/             порт на Telegram Serverless (см. раздел ниже и serverless/README.md)
+  tgcloud/              schema.js, lib/, endpoints/, handlers/, tasks/ — код для V8-изолята
+  public/               статика Mini App для serverless-версии
+  scripts/              экспорт старой БД и подпись тестового initData
+  tests/                E2E API через облачный /run
+  seed/                 снимок данных для переноса
 ```
 
 ## Установка
@@ -276,6 +283,12 @@ python -m pytest -q
 
 Тесты используют временную SQLite-базу, подменяют проверку подписки Telegram и не обращаются к сети. Покрыты: валидация initData (`auth_date`, подпись, дубли, некорректный `user`), DEV_MODE-ограничения, права доступа, настройки, CRUD категорий/пунктов, сортировка, избранное, просмотры, статистика, очистка ассетов (включая баг с устаревшей таблицей `app_settings`), миграция старой БД, загрузки (magic bytes, подделки, размеры, шрифты), security-заголовки.
 
+E2E serverless-версии (реальная облачная БД, через `/run`; запускать по одному):
+
+```bash
+.venv/bin/python -u serverless/tests/e2e_api.py
+```
+
 ## Миграция существующей базы
 
 При первом запуске `init_db()` автоматически:
@@ -313,6 +326,29 @@ python -m pytest -q
 | POST | `/api/uploads` | админ | загрузка изображения или шрифта |
 | POST | `/api/uploads/cleanup` | админ | удалить неиспользуемый ассет |
 | POST/GET | `/api/bot-uploads`, `/api/bot-uploads/{token}` | админ | загрузка через бота |
+
+## Serverless-версия (Telegram Serverless)
+
+Проект также портирован на [Telegram Serverless](https://core.telegram.org/bots/serverless):
+Mini App и API работают на `https://app7681611405.tgcloud.ai/` (бот `@OnlyDostup_bot`),
+база — управляемая SQLite платформы, код исполняется в V8-изоляте. Исходное
+Python-приложение (`app/`, `run.py`, старая база `pinbot.db`, `.env`) при этом
+не изменялось и продолжает работать как раньше.
+
+- Полное описание, отличия и ограничения — [`serverless/README.md`](serverless/README.md).
+- 24 endpoint'а повторяют контракт FastAPI-версии; фронтенд использует
+  `Telegram.WebApp.Serverless.call`, хранит загруженные файлы как `asset://`
+  в БД (лимит 1 МБ на файл — предел одного значения SQLite, большие изображения
+  сжимаются в браузере) и получает их через `getAsset`.
+- Данные старой базы перенесены: 3 категории, 3 пункта, 1 избранное, 2 просмотра,
+  3 клика, 39 настроек.
+- Деплой: `cd serverless && npx tgcloud push`; E2E: `.venv/bin/python serverless/tests/e2e_api.py`.
+- Проверка: `npx tgcloud webhook` показывает `in sync`, статика и заголовки
+  безопасности отдаются с `https://app7681611405.tgcloud.ai/`.
+- Внимание: автоматические HTTPS-запросы с синтетически подписанным `initData`
+  платформа отклоняет (`401`), поэтому API-тесты идут через cloud `/run`, а вход
+  в Mini App нужно проверять из настоящего Telegram. Подробности — в
+  `serverless/README.md` и `serverless/docs/PORT-SPEC.md` §10.
 
 ## Сторонние компоненты
 

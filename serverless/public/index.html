@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d14" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="PinBot — навигация по полезным постам канала" />
+  <title>PinBot</title>
+  <link rel="preload" href="/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/styles.css?v=20261222" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/vendor/sortable.min.js?v=1.15.6"></script>
+  <script src="/app.js?v=20261222" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">К содержимому</a>
+
+  <!-- Decorative app background (image src is set safely from validated settings) -->
+  <div class="app-bg" aria-hidden="true">
+    <img id="app-bg-img" class="app-bg-img" alt="" decoding="async" />
+    <div class="app-bg-scrim"></div>
+    <div class="app-bg-glow app-bg-glow-a"></div>
+    <div class="app-bg-glow app-bg-glow-b"></div>
+  </div>
+
+  <!-- Boot / initial loading state -->
+  <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+    <div class="boot-card">
+      <div class="brand-mark brand-mark-lg" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.95 5.98 6.6.96-4.78 4.66 1.13 6.58L12 17.68l-5.9 3.1 1.13-6.58L2.45 9.54l6.6-.96L12 2.6Z"/></svg>
+      </div>
+      <p class="boot-title">PinBot</p>
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="boot-text">Загружаем навигацию…</p>
+    </div>
+  </div>
+
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Sticky top bar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-inner">
+        <a class="brand" id="brand-link" href="#/catalog" aria-label="PinBot — к каталогу">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.95 5.98 6.6.96-4.78 4.66 1.13 6.58L12 17.68l-5.9 3.1 1.13-6.58L2.45 9.54l6.6-.96L12 2.6Z"/></svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-eyebrow">PinBot</span>
+            <span id="app-title" class="brand-title">Навигация канала</span>
+          </span>
+        </a>
+
+        <div class="topbar-actions">
+          <button id="header-search-btn" class="icon-btn" type="button" aria-label="Поиск по каталогу" title="Поиск">
+            <span class="icon-slot" data-icon="search"></span>
+          </button>
+          <button id="header-favorites-btn" class="icon-btn fav-btn hidden" type="button" aria-label="Избранное" title="Избранное">
+            <span class="icon-slot" data-icon="star"></span>
+            <span id="header-fav-count" class="count-badge hidden">0</span>
+          </button>
+          <button id="header-admin-btn" class="icon-btn header-admin-btn hidden" type="button" aria-label="Админ-панель" title="Админ-панель">
+            <span class="icon-slot" data-icon="sliders"></span>
+          </button>
+          <div id="user-chip" class="user-chip" title="Профиль">
+            <span id="user-avatar" class="user-avatar" aria-hidden="true">•</span>
+            <span id="user-line" class="user-name">Загрузка…</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="preview-banner" class="preview-banner hidden" role="status">
+      <span class="preview-banner-text">
+        <span class="icon-slot" data-icon="eye"></span>
+        Режим просмотра пользователя
+      </span>
+      <button id="exit-preview" class="btn btn-secondary btn-sm" type="button">Вернуться в админ-панель</button>
+    </div>
+
+    <main id="main" class="main" tabindex="-1">
+      <!-- Fatal / service states: Telegram launch hint, network error, expired session -->
+      <section id="fatal-view" class="view fatal-view hidden" aria-labelledby="fatal-title">
+        <div class="state-card">
+          <div class="state-icon" id="fatal-icon"><span class="icon-slot" data-icon="alert" data-icon-size="28"></span></div>
+          <p class="eyebrow" id="fatal-eyebrow">PinBot</p>
+          <h1 id="fatal-title" class="state-title">Что-то пошло не так</h1>
+          <p id="fatal-text" class="state-text">Не удалось загрузить приложение.</p>
+          <p id="fatal-hint" class="state-hint hidden"></p>
+          <div class="state-actions">
+            <button id="fatal-retry" class="btn btn-primary btn-lg hidden" type="button">Повторить</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Subscription-locked view -->
+      <section id="locked" class="view locked-view hidden" aria-labelledby="locked-title">
+        <div class="state-card locked-card">
+          <div class="state-icon state-icon-accent"><span class="icon-slot" data-icon="lock" data-icon-size="28"></span></div>
+          <p class="eyebrow" id="locked-eyebrow">Доступ по подписке</p>
+          <h1 id="locked-title" class="state-title">Доступ закрыт</h1>
+          <p id="locked-text" class="state-text">Мы не видим вас среди участников канала.</p>
+          <p id="locked-feedback" class="locked-feedback hidden" role="status" aria-live="polite"></p>
+          <div class="locked-actions">
+            <a id="join-link" class="btn btn-primary btn-lg" href="https://t.me" target="_blank" rel="noopener noreferrer">Вступить в канал</a>
+            <button id="recheck-access" class="btn btn-secondary btn-lg" type="button">Я вступил</button>
+          </div>
+          <p class="locked-hint">После вступления нажмите «Я вступил» — доступ откроется автоматически.</p>
+        </div>
+      </section>
+
+      <!-- Catalog / search view -->
+      <section id="catalog-view" class="view hidden" aria-labelledby="categories-title">
+        <div class="section-head">
+          <div class="section-head-text">
+            <p class="eyebrow">Каталог</p>
+            <h1 id="categories-title" class="page-title">Категории</h1>
+            <p id="catalog-subtitle" class="page-sub"></p>
+          </div>
+        </div>
+
+        <div class="search-wrap">
+          <label class="search-field" for="search-input">
+            <span class="search-field-icon" aria-hidden="true"><span class="icon-slot" data-icon="search"></span></span>
+            <input id="search-input" class="search-input" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Поиск по названию, описанию или тегу…" aria-label="Поиск по пунктам и категориям" />
+            <button id="search-clear" class="search-clear hidden" type="button" aria-label="Очистить поиск" title="Очистить поиск">
+              <span class="icon-slot" data-icon="x" data-icon-size="18"></span>
+            </button>
+          </label>
+        </div>
+
+        <div id="catalog-admin-bar" class="admin-inline-bar hidden">
+          <span class="admin-inline-bar-text">
+            <span class="icon-slot" data-icon="grip" data-icon-size="18"></span>
+            <span id="catalog-admin-hint">Перетаскивайте карточки за ручку, чтобы менять порядок категорий.</span>
+          </span>
+          <button class="btn btn-secondary btn-sm" type="button" data-action="open-admin-categories">
+            <span class="icon-slot" data-icon="sliders" data-icon-size="16"></span>
+            Управление категориями
+          </button>
+        </div>
+
+        <div id="tag-filters" class="tag-filters hidden"></div>
+
+        <div id="categories" class="categories-grid"></div>
+        <div id="search-results" class="search-results hidden"></div>
+        <div id="catalog-empty" class="hidden"></div>
+      </section>
+
+      <!-- Favorites view -->
+      <section id="favorites-view" class="view hidden" aria-labelledby="favorites-title">
+        <div class="category-topbar">
+          <button id="favorites-back" class="btn btn-ghost btn-sm" type="button">
+            <span class="icon-slot" data-icon="arrowLeft" data-icon-size="18"></span>
+            <span id="favorites-back-label">Назад</span>
+          </button>
+        </div>
+        <div class="section-head">
+          <div class="section-head-text">
+            <p class="eyebrow">Подборка</p>
+            <h1 id="favorites-title" class="page-title">Избранные пункты</h1>
+            <p id="favorites-subtitle" class="page-sub"></p>
+          </div>
+        </div>
+        <div id="favorites-list" class="item-grid"></div>
+        <div id="favorites-empty" class="hidden"></div>
+      </section>
+
+      <!-- Category page view -->
+      <section id="category-view" class="view hidden" aria-labelledby="category-title">
+        <div class="category-topbar">
+          <button id="back-to-categories" class="btn btn-ghost btn-sm" type="button">
+            <span class="icon-slot" data-icon="arrowLeft" data-icon-size="18"></span>
+            <span id="back-to-categories-label">← Назад к категориям</span>
+          </button>
+        </div>
+        <div id="category-page" class="category-page"></div>
+      </section>
+
+      <!-- Admin console view -->
+      <section id="admin-view" class="view hidden" aria-labelledby="admin-title">
+        <div class="section-head admin-head">
+          <div class="section-head-text">
+            <p class="eyebrow">Панель управления</p>
+            <h1 id="admin-title" class="page-title">Управление</h1>
+            <p class="page-sub">Контент, оформление и аналитика Mini App</p>
+          </div>
+          <button id="toggle-user-preview" class="btn btn-secondary btn-sm" type="button">
+            <span class="icon-slot" data-icon="eye" data-icon-size="16"></span>
+            <span>Смотреть как пользователь</span>
+          </button>
+        </div>
+
+        <div class="admin-tabs" role="tablist" aria-label="Разделы админ-панели">
+          <button class="admin-tab is-active" id="admin-tab-overview" role="tab" aria-selected="true" aria-controls="admin-panel-overview" tabindex="0" data-admin-tab="overview" type="button">Обзор</button>
+          <button class="admin-tab" id="admin-tab-categories" role="tab" aria-selected="false" aria-controls="admin-panel-categories" tabindex="-1" data-admin-tab="categories" type="button">Категории <span id="admin-tab-cat-count" class="tab-count hidden">0</span></button>
+          <button class="admin-tab" id="admin-tab-analytics" role="tab" aria-selected="false" aria-controls="admin-panel-analytics" tabindex="-1" data-admin-tab="analytics" type="button">Аналитика</button>
+          <button class="admin-tab" id="admin-tab-appearance" role="tab" aria-selected="false" aria-controls="admin-panel-appearance" tabindex="-1" data-admin-tab="appearance" type="button">Оформление</button>
+          <button class="admin-tab" id="admin-tab-service" role="tab" aria-selected="false" aria-controls="admin-panel-service" tabindex="-1" data-admin-tab="service" type="button">Сервис</button>
+        </div>
+
+        <div class="admin-panels">
+          <!-- Overview -->
+          <section id="admin-panel-overview" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-overview" tabindex="0">
+            <div id="overview-content"></div>
+          </section>
+
+          <!-- Categories management -->
+          <section id="admin-panel-categories" class="admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-categories" tabindex="0">
+            <div class="admin-toolbar">
+              <label class="search-field search-field-sm" for="admin-cat-filter">
+                <span class="search-field-icon" aria-hidden="true"><span class="icon-slot" data-icon="search" data-icon-size="18"></span></span>
+                <input id="admin-cat-filter" class="search-input" type="search" autocomplete="off" placeholder="Фильтр по категориям и пунктам…" aria-label="Фильтр категорий" />
+              </label>
+              <button id="toggle-add-category" class="btn btn-primary" type="button">
+                <span class="icon-slot" data-icon="plus" data-icon-size="18"></span>
+                <span id="toggle-add-category-label">Добавить категорию</span>
+              </button>
+            </div>
+
+            <div id="add-category-wrap" class="editor-card hidden">
+              <div class="editor-card-head">
+                <div>
+                  <h2 class="card-title">Новая категория</h2>
+                  <p class="hint">Заполните название и, при желании, добавьте обложку, баннер и описание.</p>
+                </div>
+                <button id="cancel-add-category-top" class="icon-btn" type="button" aria-label="Закрыть форму" title="Закрыть">
+                  <span class="icon-slot" data-icon="x" data-icon-size="18"></span>
+                </button>
+              </div>
+              <form id="add-category-form" class="form-stack" novalidate>
+                <div class="field">
+                  <label class="field-label" for="new-category-title">Название категории <span class="req">*</span></label>
+                  <input id="new-category-title" class="input" type="text" maxlength="200" required placeholder="Например: Полезные посты" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="new-category-description">Описание категории</label>
+                  <textarea id="new-category-description" class="input textarea" rows="3" maxlength="5000" placeholder="Кратко опишите, что внутри категории"></textarea>
+                </div>
+                <div class="field-grid">
+                  <div class="field">
+                    <label class="field-label" for="new-category-style">Вид карточки</label>
+                    <select id="new-category-style" class="input select">
+                      <option value="wide">Широкая (во всю ширину)</option>
+                      <option value="tile">Квадрат (2 в ряд)</option>
+                    </select>
+                  </div>
+                  <label class="checkbox-row field-checkbox">
+                    <input id="new-category-show-progress" type="checkbox" checked />
+                    <span>
+                      <span class="checkbox-title">Показывать прогресс</span>
+                      <span class="checkbox-hint">Прогресс чтения на карточке и внутри категории</span>
+                    </span>
+                  </label>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="new-category-image">Фон карточки — URL (wide 16:9, tile 1:1)</label>
+                  <input id="new-category-image" class="input" type="url" maxlength="2000" placeholder="https://site.com/category-bg.jpg" autocomplete="off" />
+                  <p class="field-hint">Можно указать https-ссылку или загрузить файл (JPG, PNG, WebP, GIF; большие изображения сжимаются автоматически). HEIC/HEIF не поддерживается.</p>
+                  <div class="upload-row">
+                    <label class="file-btn" for="new-category-image-file">
+                      <span class="icon-slot" data-icon="upload" data-icon-size="16"></span>
+                      <span>Загрузить файл (JPG, PNG, WebP, GIF)</span>
+                      <input id="new-category-image-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" />
+                    </label>
+                    <button class="btn btn-ghost btn-sm" type="button" data-bot-upload-target="#new-category-image" data-bot-upload-label="фон категории">
+                      <span class="icon-slot" data-icon="send" data-icon-size="16"></span>
+                      Загрузить через бота
+                    </button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="new-category-banner">Баннер категории — URL (8:3)</label>
+                  <input id="new-category-banner" class="input" type="url" maxlength="2000" placeholder="https://site.com/category-banner.jpg" autocomplete="off" />
+                  <div class="upload-row">
+                    <label class="file-btn" for="new-category-banner-file">
+                      <span class="icon-slot" data-icon="upload" data-icon-size="16"></span>
+                      <span>Загрузить файл (JPG, PNG, WebP, GIF)</span>
+                      <input id="new-category-banner-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" />
+                    </label>
+                    <button class="btn btn-ghost btn-sm" type="button" data-bot-upload-target="#new-category-banner" data-bot-upload-label="баннер категории">
+                      <span class="icon-slot" data-icon="send" data-icon-size="16"></span>
+                      Загрузить через бота
+                    </button>
+                  </div>
+                </div>
+                <p id="add-category-error" class="form-error hidden" role="alert"></p>
+                <div class="form-actions">
+                  <button id="create-category" class="btn btn-primary" type="submit">
+                    <span class="icon-slot" data-icon="plus" data-icon-size="18"></span>
+                    <span id="create-category-label">Добавить категорию</span>
+                  </button>
+                  <button id="cancel-add-category" class="btn btn-ghost" type="button">Отмена</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-list-head">
+              <h2 class="card-title">Все категории <span id="admin-cat-total" class="pill-count hidden">0</span></h2>
+              <p id="admin-reorder-hint" class="hint">Порядок категорий можно менять перетаскиванием за ручку — он сразу сохраняется.</p>
+            </div>
+            <div id="admin-category-list" class="admin-cat-list"></div>
+            <div id="admin-categories-empty" class="hidden"></div>
+          </section>
+
+          <!-- Analytics -->
+          <section id="admin-panel-analytics" class="admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-analytics" tabindex="0">
+            <div id="analytics-content"></div>
+          </section>
+
+          <!-- Appearance / settings -->
+          <section id="admin-panel-appearance" class="admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-appearance" tabindex="0">
+            <form id="settings-form" class="settings-form" novalidate>
+              <div class="panel-head">
+                <div>
+                  <h2 class="card-title">Оформление и тексты</h2>
+                  <p class="hint">Изменения применяются после сохранения. Пустые поля вернут значения по умолчанию.</p>
+                </div>
+              </div>
+
+              <details class="settings-group" open>
+                <summary class="settings-summary">
+                  <span class="settings-summary-main">
+                    <span class="settings-summary-icon"><span class="icon-slot" data-icon="sparkles" data-icon-size="18"></span></span>
+                    <span>
+                      <span class="settings-summary-title">Заголовки и доступ</span>
+                      <span class="settings-summary-desc">Название приложения, экран подписки и кнопки входа</span>
+                    </span>
+                  </span>
+                  <span class="settings-chevron" aria-hidden="true"><span class="icon-slot" data-icon="chevronDown" data-icon-size="18"></span></span>
+                </summary>
+                <div class="settings-body">
+                  <div class="field">
+                    <label class="field-label" for="settings-app-title">Заголовок приложения</label>
+                    <input id="settings-app-title" class="input" type="text" maxlength="200" placeholder="Например: Навигация канала" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="settings-locked-title">Заголовок блока без доступа</label>
+                    <input id="settings-locked-title" class="input" type="text" maxlength="200" placeholder="Например: Доступ закрыт" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="settings-locked-text">Текст блока без доступа</label>
+                    <textarea id="settings-locked-text" class="input textarea" rows="3" maxlength="5000" placeholder="Например: Мы не видим вас среди участников канала."></textarea>
+                  </div>
+                  <div class="field-grid">
+                    <div class="field">
+                      <label class="field-label" for="settings-join-button-text">Текст кнопки «Вступить в канал»</label>
+                      <input id="settings-join-button-text" class="input" type="text" maxlength="200" placeholder="Вступить в канал" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-recheck-button-text">Текст кнопки «Я вступил»</label>
+                      <input id="settings-recheck-button-text" class="input" type="text" maxlength="200" placeholder="Я вступил" />
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="settings-group">
+                <summary class="settings-summary">
+                  <span class="settings-summary-main">
+                    <span class="settings-summary-icon"><span class="icon-slot" data-icon="grid" data-icon-size="18"></span></span>
+                    <span>
+                      <span class="settings-summary-title">Категории и пункты</span>
+                      <span class="settings-summary-desc">Заголовки разделов, счётчики и подписи тегов</span>
+                    </span>
+                  </span>
+                  <span class="settings-chevron" aria-hidden="true"><span class="icon-slot" data-icon="chevronDown" data-icon-size="18"></span></span>
+                </summary>
+                <div class="settings-body">
+                  <div class="field-grid">
+                    <div class="field">
+                      <label class="field-label" for="settings-categories-title">Заголовок блока категорий</label>
+                      <input id="settings-categories-title" class="input" type="text" maxlength="200" placeholder="Категории" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-item-count-label">Подпись счётчика на карточке категории</label>
+                      <input id="settings-item-count-label" class="input" type="text" maxlength="200" placeholder="Пунктов" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-items-section-title">Заголовок блока пунктов внутри категории</label>
+                      <input id="settings-items-section-title" class="input" type="text" maxlength="200" placeholder="Пункты" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-back-to-categories-text">Текст кнопки «Назад к категориям»</label>
+                      <input id="settings-back-to-categories-text" class="input" type="text" maxlength="200" placeholder="← Назад к категориям" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-tag-filters-title">Заголовок подборок по тегам</label>
+                      <input id="settings-tag-filters-title" class="input" type="text" maxlength="200" placeholder="Подборки по тегам" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-tag-all-text">Текст фильтра «Все»</label>
+                      <input id="settings-tag-all-text" class="input" type="text" maxlength="200" placeholder="Все" />
+                    </div>
+                  </div>
+                  <div class="field-grid">
+                    <div class="field">
+                      <label class="field-label" for="settings-create-category-button-text">Текст кнопки «Добавить категорию»</label>
+                      <input id="settings-create-category-button-text" class="input" type="text" maxlength="200" placeholder="Добавить категорию" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-create-item-button-text">Текст кнопки «Добавить пункт»</label>
+                      <input id="settings-create-item-button-text" class="input" type="text" maxlength="200" placeholder="Добавить пункт" />
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="settings-group">
+                <summary class="settings-summary">
+                  <span class="settings-summary-main">
+                    <span class="settings-summary-icon"><span class="icon-slot" data-icon="star" data-icon-size="18"></span></span>
+                    <span>
+                      <span class="settings-summary-title">Избранное, прогресс и подсказки</span>
+                      <span class="settings-summary-desc">Тексты избранного, прогресса и пустых состояний</span>
+                    </span>
+                  </span>
+                  <span class="settings-chevron" aria-hidden="true"><span class="icon-slot" data-icon="chevronDown" data-icon-size="18"></span></span>
+                </summary>
+                <div class="settings-body">
+                  <div class="field-grid">
+                    <div class="field">
+                      <label class="field-label" for="settings-favorites-button-text">Текст кнопки «Избранное»</label>
+                      <input id="settings-favorites-button-text" class="input" type="text" maxlength="200" placeholder="Избранное" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-favorites-title-text">Заголовок страницы избранного</label>
+                      <input id="settings-favorites-title-text" class="input" type="text" maxlength="200" placeholder="Избранные пункты" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-favorites-back-text">Текст кнопки «Назад» на странице избранного</label>
+                      <input id="settings-favorites-back-text" class="input" type="text" maxlength="200" placeholder="Назад" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-favorites-empty-text">Текст пустого избранного</label>
+                      <input id="settings-favorites-empty-text" class="input" type="text" maxlength="500" placeholder="Вы еще не добавили пункты в избранное." />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-progress-label-text">Подпись прогресса</label>
+                      <input id="settings-progress-label-text" class="input" type="text" maxlength="200" placeholder="Прогресс" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-progress-page-title-text">Заголовок блока прогресса в категории</label>
+                      <input id="settings-progress-page-title-text" class="input" type="text" maxlength="200" placeholder="Прогресс чтения" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-progress-card-meta-text">Шаблон прогресса на карточке</label>
+                      <input id="settings-progress-card-meta-text" class="input" type="text" maxlength="500" placeholder="Прогресс: {viewed}/{total}" />
+                      <p class="field-hint">Доступны переменные {viewed}, {total}, {percent}, {label}.</p>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-progress-page-meta-text">Шаблон прогресса в категории</label>
+                      <input id="settings-progress-page-meta-text" class="input" type="text" maxlength="500" placeholder="Вы просмотрели {viewed} из {total} пунктов" />
+                      <p class="field-hint">Доступны переменные {viewed}, {total}, {percent}, {label}.</p>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="settings-group">
+                <summary class="settings-summary">
+                  <span class="settings-summary-main">
+                    <span class="settings-summary-icon"><span class="icon-slot" data-icon="sliders" data-icon-size="18"></span></span>
+                    <span>
+                      <span class="settings-summary-title">Шрифты</span>
+                      <span class="settings-summary-desc">Manrope уже подключён локально; можно выбрать системный или загрузить свой</span>
+                    </span>
+                  </span>
+                  <span class="settings-chevron" aria-hidden="true"><span class="icon-slot" data-icon="chevronDown" data-icon-size="18"></span></span>
+                </summary>
+                <div class="settings-body">
+                  <div class="settings-subcard">
+                    <h3 class="subcard-title">Основной текст</h3>
+                    <div class="field-grid">
+                      <div class="field">
+                        <label class="field-label" for="settings-body-font-choice">Шрифт основного текста</label>
+                        <select id="settings-body-font-choice" class="input select">
+                          <option value="manrope">Manrope</option>
+                          <option value="trebuchet">Trebuchet MS</option>
+                          <option value="georgia">Georgia</option>
+                          <option value="arial">Arial</option>
+                          <option value="courier">Courier New</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for="settings-body-font-label">Название своего шрифта для текста</label>
+                        <input id="settings-body-font-label" class="input" type="text" maxlength="200" placeholder="Например: Sora Custom" />
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-body-font-url">URL своего шрифта для текста</label>
+                      <input id="settings-body-font-url" class="input" type="url" maxlength="2000" placeholder="asset://… или https://site.com/font.woff2" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-body-font-file">Или загрузите файл шрифта текста (.ttf, .otf, .woff, .woff2)</label>
+                      <div class="upload-row">
+                        <label class="file-btn" for="settings-body-font-file">
+                          <span class="icon-slot" data-icon="upload" data-icon-size="16"></span>
+                          <span>Загрузить файл шрифта</span>
+                          <input id="settings-body-font-file" class="file-input" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="settings-subcard">
+                    <h3 class="subcard-title">Заголовки</h3>
+                    <div class="field-grid">
+                      <div class="field">
+                        <label class="field-label" for="settings-heading-font-choice">Шрифт заголовков</label>
+                        <select id="settings-heading-font-choice" class="input select">
+                          <option value="manrope">Manrope</option>
+                          <option value="trebuchet">Trebuchet MS</option>
+                          <option value="georgia">Georgia</option>
+                          <option value="arial">Arial</option>
+                          <option value="courier">Courier New</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for="settings-heading-font-label">Название своего шрифта для заголовков</label>
+                        <input id="settings-heading-font-label" class="input" type="text" maxlength="200" placeholder="Например: Clash Display" />
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-heading-font-url">URL своего шрифта для заголовков</label>
+                      <input id="settings-heading-font-url" class="input" type="url" maxlength="2000" placeholder="asset://… или https://site.com/font.woff2" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-heading-font-file">Или загрузите файл шрифта заголовков (.ttf, .otf, .woff, .woff2)</label>
+                      <div class="upload-row">
+                        <label class="file-btn" for="settings-heading-font-file">
+                          <span class="icon-slot" data-icon="upload" data-icon-size="16"></span>
+                          <span>Загрузить файл шрифта</span>
+                          <input id="settings-heading-font-file" class="file-input" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="settings-group">
+                <summary class="settings-summary">
+                  <span class="settings-summary-main">
+                    <span class="settings-summary-icon"><span class="icon-slot" data-icon="image" data-icon-size="18"></span></span>
+                    <span>
+                      <span class="settings-summary-title">Фон и отображение</span>
+                      <span class="settings-summary-desc">Фоновое изображение приложения, прогресс и теги</span>
+                    </span>
+                  </span>
+                  <span class="settings-chevron" aria-hidden="true"><span class="icon-slot" data-icon="chevronDown" data-icon-size="18"></span></span>
+                </summary>
+                <div class="settings-body">
+                  <label class="checkbox-row">
+                    <input id="settings-show-progress-enabled" type="checkbox" checked />
+                    <span>
+                      <span class="checkbox-title">Показывать прогресс-бар по категориям</span>
+                      <span class="checkbox-hint">Прогресс чтения на карточках и странице категории (если включён у категории)</span>
+                    </span>
+                  </label>
+                  <label class="checkbox-row">
+                    <input id="settings-show-tags-enabled" type="checkbox" checked />
+                    <span>
+                      <span class="checkbox-title">Показывать теги и подборки по тегам</span>
+                      <span class="checkbox-hint">Фильтры по тегам в каталоге и категориях</span>
+                    </span>
+                  </label>
+                  <div class="field">
+                    <label class="field-label" for="settings-main-bg">URL фонового изображения приложения (опционально)</label>
+                    <input id="settings-main-bg" class="input" type="url" maxlength="2000" placeholder="https://site.com/bg.jpg" autocomplete="off" />
+                    <p class="field-hint">Только https-ссылка или загруженный файл. Форматы: JPG, PNG, WebP, GIF; большие изображения сжимаются автоматически. Поверх фона добавляется тёмная подложка для читаемости.</p>
+                    <div class="upload-row">
+                      <label class="file-btn" for="settings-main-bg-file">
+                        <span class="icon-slot" data-icon="upload" data-icon-size="16"></span>
+                        <span>Загрузить файл фона (JPG, PNG, WebP, GIF)</span>
+                        <input id="settings-main-bg-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" />
+                      </label>
+                      <button class="btn btn-ghost btn-sm" type="button" data-bot-upload-target="#settings-main-bg" data-bot-upload-label="фон приложения">
+                        <span class="icon-slot" data-icon="send" data-icon-size="16"></span>
+                        Загрузить через бота
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="settings-group">
+                <summary class="settings-summary">
+                  <span class="settings-summary-main">
+                    <span class="settings-summary-icon"><span class="icon-slot" data-icon="edit" data-icon-size="18"></span></span>
+                    <span>
+                      <span class="settings-summary-title">Служебные тексты и подсказки</span>
+                      <span class="settings-summary-desc">Заголовок админки, подписи кнопок и тексты пустых состояний</span>
+                    </span>
+                  </span>
+                  <span class="settings-chevron" aria-hidden="true"><span class="icon-slot" data-icon="chevronDown" data-icon-size="18"></span></span>
+                </summary>
+                <div class="settings-body">
+                  <div class="field-grid">
+                    <div class="field">
+                      <label class="field-label" for="settings-admin-title">Заголовок админ-панели</label>
+                      <input id="settings-admin-title" class="input" type="text" maxlength="200" placeholder="Управление" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-admin-toggle-text">Подпись входа в админ-режим</label>
+                      <input id="settings-admin-toggle-text" class="input" type="text" maxlength="200" placeholder="Админ-режим" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-category-not-found-text">Текст «Категория не найдена»</label>
+                      <input id="settings-category-not-found-text" class="input" type="text" maxlength="500" placeholder="Категория не найдена" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-category-banner-empty-text">Подсказка про баннер категории</label>
+                      <input id="settings-category-banner-empty-text" class="input" type="text" maxlength="500" placeholder="Баннер не задан. Рекомендовано 1600x600 (8:3)" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-category-description-empty-text">Текст «Описание не указано»</label>
+                      <input id="settings-category-description-empty-text" class="input" type="text" maxlength="500" placeholder="Описание не указано" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-item-description-empty-text">Текст «Без описания»</label>
+                      <input id="settings-item-description-empty-text" class="input" type="text" maxlength="500" placeholder="Без описания" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-no-items-filtered-text">Текст «Нет пунктов по тегу»</label>
+                      <input id="settings-no-items-filtered-text" class="input" type="text" maxlength="500" placeholder="Пока нет пунктов по выбранному тегу" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-category-card-photo-hint-text">Подсказка про фон карточки</label>
+                      <input id="settings-category-card-photo-hint-text" class="input" type="text" maxlength="500" placeholder="Фон: wide 16:9, tile 1:1" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="settings-item-photo-hint-text">Подсказка про фото пункта</label>
+                      <input id="settings-item-photo-hint-text" class="input" type="text" maxlength="500" placeholder="Нужно фото 3:4" />
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <div class="settings-savebar">
+                <div class="settings-savebar-info">
+                  <p id="settings-form-error" class="form-error hidden" role="alert"></p>
+                  <p id="settings-dirty" class="dirty-note hidden"><span class="dirty-dot" aria-hidden="true"></span>Есть несохранённые изменения</p>
+                </div>
+                <div class="settings-savebar-actions">
+                  <button id="reset-settings" class="btn btn-ghost btn-sm" type="button">
+                    <span class="icon-slot" data-icon="refresh" data-icon-size="16"></span>
+                    <span>Сбросить</span>
+                  </button>
+                  <button id="save-settings" class="btn btn-primary" type="submit">
+                    <span class="icon-slot" data-icon="check" data-icon-size="18"></span>
+                    <span>Сохранить настройки</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <!-- Service -->
+          <section id="admin-panel-service" class="admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-service" tabindex="0">
+            <div class="service-grid">
+              <section class="card">
+                <div class="card-head">
+                  <span class="card-icon"><span class="icon-slot" data-icon="eye" data-icon-size="18"></span></span>
+                  <h2 class="card-title">Режим просмотра</h2>
+                </div>
+                <p class="hint">Посмотрите Mini App глазами обычного пользователя: скроются все админ-кнопки, а редакторы и статистика станут недоступны. Настройки и контент не изменятся.</p>
+                <button class="btn btn-secondary" type="button" data-action="toggle-preview">
+                  <span class="icon-slot" data-icon="eye" data-icon-size="18"></span>
+                  <span>Смотреть как пользователь</span>
+                </button>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <span class="card-icon"><span class="icon-slot" data-icon="send" data-icon-size="18"></span></span>
+                  <h2 class="card-title">Загрузки через бота</h2>
+                </div>
+                <p class="hint">Ожидающие фото из Telegram-бота. После отправки фото боту поле заполнится автоматически — можно вернуться в Mini App.</p>
+                <div id="bot-uploads-list" class="bot-uploads-list"></div>
+              </section>
+
+              <section class="card card-wide">
+                <div class="card-head card-head-between">
+                  <div class="card-head-group">
+                    <span class="card-icon"><span class="icon-slot" data-icon="terminal" data-icon-size="18"></span></span>
+                    <div>
+                      <h2 class="card-title">Лог Mini App</h2>
+                      <p class="hint">Клиентский лог: события интерфейса, ошибки JavaScript, ответы API и загрузки. Пока лог выключен, он не собирается.</p>
+                    </div>
+                  </div>
+                  <button id="toggle-debug-log" class="btn btn-secondary btn-sm" type="button">Показать логи</button>
+                </div>
+                <div id="debug-log-collapsible" class="hidden">
+                  <div class="toolbar">
+                    <button id="copy-debug-log" class="btn btn-ghost btn-sm" type="button">
+                      <span class="icon-slot" data-icon="copy" data-icon-size="16"></span>
+                      <span>Скопировать лог</span>
+                    </button>
+                    <button id="clear-debug-log" class="btn btn-ghost btn-sm" type="button">
+                      <span class="icon-slot" data-icon="trash" data-icon-size="16"></span>
+                      <span>Очистить лог</span>
+                    </button>
+                  </div>
+                  <textarea id="debug-log" class="debug-log" rows="12" readonly placeholder="Лог появится здесь"></textarea>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Bottom navigation (hidden on locked / fatal views) -->
+  <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Основная навигация">
+    <a class="nav-item" href="#/catalog" data-nav="catalog">
+      <span class="nav-icon" aria-hidden="true"><span class="icon-slot" data-icon="grid" data-icon-size="22"></span></span>
+      <span class="nav-label">Каталог</span>
+    </a>
+    <a class="nav-item" href="#/favorites" data-nav="favorites">
+      <span class="nav-icon" aria-hidden="true"><span class="icon-slot" data-icon="star" data-icon-size="22"></span></span>
+      <span class="nav-label" id="nav-favorites-label">Избранное</span>
+      <span id="nav-fav-count" class="nav-badge hidden">0</span>
+    </a>
+    <a class="nav-item hidden" href="#/admin/overview" data-nav="admin" id="nav-admin">
+      <span class="nav-icon" aria-hidden="true"><span class="icon-slot" data-icon="sliders" data-icon-size="22"></span></span>
+      <span class="nav-label" id="nav-admin-label">Админ</span>
+    </a>
+  </nav>
+
+  <!-- Toasts -->
+  <div id="toasts" class="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- Confirm modal -->
+  <div id="modal-root" class="modal-root hidden" aria-hidden="true">
+    <div id="modal-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-message" tabindex="-1">
+      <div class="modal-icon" id="modal-icon" aria-hidden="true"><span class="icon-slot" data-icon="alert" data-icon-size="24"></span></div>
+      <h2 id="modal-title" class="modal-title">Подтвердите действие</h2>
+      <p id="modal-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-secondary" type="button">Отмена</button>
+        <button id="modal-confirm" class="btn btn-danger" type="button">Подтвердить</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

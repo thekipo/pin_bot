@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "exported_at": "2026-12-22T11:42:24.421515+00:00",
+  "source_db": "pinbot.db",
+  "categories": [
+    {
+      "id": 1,
+      "title": "Обо мне",
+      "sort_order": 1,
+      "background_image": "https://softink.ru/wp-content/uploads/2019/02/how-to-start-blog.jpg",
+      "banner_image": "https://xn----7sbbaar5acc1ard1a0beh.xn--p1ai/uploads/ckeditor/files/2024/%D0%97%D0%B0%D0%BC%D0%B5%D0%BD%D0%B0%20%D0%B8%D0%BB%D0%BB%D1%8E%D1%81%D1%82%D1%80%D0%B0%D1%86%D0%B8%D0%B9%20%D0%B2%20%D1%81%D1%82%D0%B0%D1%82%D1%8C%D1%8F%D1%85/%D0%9A%D0%B0%D0%BA%20%D0%BD%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B2%D0%B5%D1%81%D1%82%D0%B8%20%D1%81%D0%B2%D0%BE%D0%B9%20%D0%B1%D0%BB%D0%BE%D0%B3%3F%2030%20%D1%81%D0%BE%D0%B2%D0%B5%D1%82%D0%BE%D0%B2%20%D0%BD%D0%BE%D0%B2%D0%B8%D1%87%D0%BA%D0%B0%D0%BC/kak-nachat-vesti-svoj-blog-v-yutub.png",
+      "description": "",
+      "card_style": "tile",
+      "show_progress": true
+    },
+    {
+      "id": 2,
+      "title": "Про ведение блога",
+      "sort_order": 2,
+      "background_image": null,
+      "banner_image": "https://softink.ru/wp-content/uploads/2019/02/how-to-start-blog.jpg",
+      "description": "Описание",
+      "card_style": "tile",
+      "show_progress": true
+    },
+    {
+      "id": 3,
+      "title": "Полезные посты",
+      "sort_order": 0,
+      "background_image": null,
+      "banner_image": null,
+      "description": "Тут собраны все мои полезные посты",
+      "card_style": "wide",
+      "show_progress": true
+    }
+  ],
+  "items": [
+    {
+      "id": 4,
+      "category_id": 1,
+      "title": "Кто я такой?",
+      "post_url": "https://t.me/Voronin_PR/198",
+      "description": "",
+      "image_url": "https://avatars.mds.yandex.net/i?id=172853e5e597f9c5d0ad88703faa66eb_sr-10876252-images-thumbs&n=13",
+      "tags": [],
+      "sort_order": 0
+    },
+    {
+      "id": 5,
+      "category_id": 2,
+      "title": "Тестовый пункт",
+      "post_url": "https://t.me/Voronin_PR/200",
+      "description": "Это мой опыт ребята",
+      "image_url": "https://i.pinimg.com/736x/64/18/27/64182717be2b393a05cea862a8f97525.jpg",
+      "tags": [],
+      "sort_order": 0
+    },
+    {
+      "id": 6,
+      "category_id": 2,
+      "title": "Тестовый пункт 2",
+      "post_url": "https://t.me/Voronin_PR/200",
+      "description": "Это мой опыт ребята",
+      "image_url": "https://i.pinimg.com/736x/64/18/27/64182717be2b393a05cea862a8f97525.jpg",
+      "tags": [
+        "блог",
+        "личный бренд"
+      ],
+      "sort_order": 1
+    }
+  ],
+  "favorites": [
+    {
+      "user_id": 1,
+      "item_id": 5,
+      "created_at": 1772713472
+    }
+  ],
+  "item_views": [
+    {
+      "user_id": 1,
+      "item_id": 5,
+      "viewed_at": 1772770207
+    },
+    {
+      "user_id": 1,
+      "item_id": 6,
+      "viewed_at": 1772713555
+    }
+  ],
+  "item_click_events": [
+    {
+      "id": 1,
+      "user_id": 1,
+      "item_id": 6,
+      "clicked_at": 1772713555
+    },
+    {
+      "id": 2,
+      "user_id": 1,
+      "item_id": 5,
+      "clicked_at": 1772770151
+    },
+    {
+      "id": 3,
+      "user_id": 1,
+      "item_id": 5,
+      "clicked_at": 1772770207
+    }
+  ],
+  "settings": {
+    "app_title": "Добро пожаловать",
+    "locked_title": "Доступ закрыт",
+    "locked_text": "Мы не видим вас среди участников канала.",
+    "join_button_text": "Вступить в канал",
+    "recheck_button_text": "Я вступил",
+    "categories_title": "Категории",
+    "item_count_label": "Постов",
+    "items_section_title": "Посты",
+    "favorites_button_text": "Избранное",
+    "favorites_back_text": "Назад",
+    "favorites_title_text": "Избранные пункты",
+    "favorites_empty_text": "Вы еще не добавили пункты в избранное.",
+    "back_to_categories_text": "← Назад к категориям",
+    "tag_filters_title": "Подборки по тегам",
+    "tag_all_text": "Все",
+    "body_font_choice": "manrope",
+    "body_font_label": "",
+    "body_font_url": null,
+    "heading_font_choice": "manrope",
+    "heading_font_label": "",
+    "heading_font_url": null,
+    "category_not_found_text": "Категория не найдена",
+    "category_banner_empty_text": "Баннер не задан. Рекомендовано 1600x600 (8:3)",
+    "category_description_empty_text": "Описание не указано",
+    "item_description_empty_text": "Без описания",
+    "no_items_filtered_text": "Пока нет пунктов по выбранному тегу",
+    "category_card_photo_hint_text": "Фон: wide 16:9, tile 1:1",
+    "item_photo_hint_text": "Нужно фото 3:4",
+    "progress_label_text": "Прогресс",
+    "progress_page_title_text": "Прогресс чтения",
+    "progress_page_meta_text": "Вы просмотрели {viewed} из {total} пунктов",
+    "progress_card_meta_text": "Прогресс: {viewed}/{total}",
+    "show_progress_enabled": true,
+    "show_tags_enabled": false,
+    "admin_toggle_text": "Админ-режим",
+    "admin_title": "Управление",
+    "create_category_button_text": "Добавить категорию",
+    "create_item_button_text": "Добавить пункт",
+    "main_background_image": null
+  },
+  "local_assets_to_migrate": []
+}
