@@ -198,7 +198,7 @@ wrappers where the old body wasn't already one.
 
 | # | Endpoint | Auth | Input | Result |
 |---|----------|------|-------|--------|
-| 1 | `getMe` | auth | `{ refresh?: boolean }` | old `/api/me` object incl. `display_name`, `is_admin`, `is_subscriber`, `has_access`, `subscription_reason`, `channel_id` |
+| 1 | `getMe` | auth | `{ refresh?: boolean }` | old `/api/me` object incl. `display_name`, `is_admin`, `is_subscriber`, `has_access`, `subscription_reason`, `channel_id`, `photo_url` (new, optional) |
 | 2 | `getNavigation` | access | `{}` | `{ categories, favorite_item_ids, viewed_item_ids }` (old shapes; `show_progress` bool, `tags` array) |
 | 3 | `listFavorites` | access | `{}` | `{ item_ids }` |
 | 4 | `addFavorite` | access | `{ item_id }` | `{ ok: true }`; 404 `Item not found` |
@@ -226,7 +226,11 @@ wrappers where the old body wasn't already one.
 Endpoint-specific notes:
 
 - **`getMe`**: `display_name` = `"first last"` trimmed, else `@username`, else
-  `ID <id>`. `has_access = is_admin || is_subscriber`.
+  `ID <id>`. `has_access = is_admin || is_subscriber`. The serverless build also
+  returns `photo_url`: `ctx.initData.user.photo_url` when it is an `https://`
+  URL (≤ 2000 chars), otherwise `null`. The Mini App uses it for the header
+  avatar and falls back to the name initial; it also reads
+  `Telegram.WebApp.initDataUnsafe.user.photo_url` directly as a fallback.
 - **Partial updates** (`updateCategory`, `updateItem`, `updateSettings`) use
   own-property presence, not truthiness: `{}` keeps the old value; explicit
   `null` clears asset fields; explicit `null` for non-nullable fields throws

@@ -254,6 +254,28 @@ def test_roles():
     eq(me["has_access"], True, "admin access")
     eq(me["channel_id"], "@Voronin_PR", "channel")
     eq(me["display_name"], "Test", "admin display name")
+    eq(me["photo_url"], None, "admin photo_url null without initData photo")
+
+    # photo_url from initData is passed through for the header avatar (https only).
+    photo_ctx = {
+        "initData": {
+            "user": {
+                "id": ADMIN,
+                "first_name": "Test",
+                "photo_url": "https://t.me/i/userpic/320/test.jpg",
+            }
+        }
+    }
+    photo_me = run_module("endpoints/getMe", {}, ctx=photo_ctx)["result"]
+    eq(photo_me["photo_url"], "https://t.me/i/userpic/320/test.jpg", "getMe photo_url passthrough")
+    bad_photo_ctx = {
+        "initData": {"user": {"id": ADMIN, "first_name": "Test", "photo_url": "javascript:alert(1)"}}
+    }
+    eq(
+        run_module("endpoints/getMe", {}, ctx=bad_photo_ctx)["result"]["photo_url"],
+        None,
+        "getMe rejects non-https photo_url",
+    )
 
     me_locked = run("getMe", user=LOCKED)
     eq(me_locked["user_id"], LOCKED, "locked id")

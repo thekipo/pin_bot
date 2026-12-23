@@ -47,12 +47,17 @@ export function callerFromCtx(ctx) {
   if (!user || typeof user !== 'object' || Array.isArray(user)) throw unauthorizedError();
   const id = user.id;
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw unauthorizedError();
-  const caller = { id, username: null, first_name: null, last_name: null };
+  const caller = { id, username: null, first_name: null, last_name: null, photo_url: null };
   for (const field of ['username', 'first_name', 'last_name']) {
     const value = user[field];
     if (value === undefined || value === null) continue;
     if (typeof value !== 'string') throw unauthorizedError();
     caller[field] = value;
+  }
+  // Optional Telegram profile photo URL (present in initData when the user has
+  // an avatar). Used by the Mini App header; the frontend accepts https only.
+  if (typeof user.photo_url === 'string' && user.photo_url.startsWith('https://') && user.photo_url.length <= 2000) {
+    caller.photo_url = user.photo_url;
   }
   return caller;
 }
@@ -177,6 +182,7 @@ export async function getMeForCaller(caller, refresh = false) {
     has_access: admin || subscription.isSubscriber,
     subscription_reason: subscription.reason,
     channel_id: CONFIG.channelId,
+    photo_url: caller.photo_url || null,
   };
 }
 

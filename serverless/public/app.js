@@ -591,6 +591,18 @@
     return (chars[0] || "•").toUpperCase();
   }
 
+  /**
+   * The category / favorites "back" buttons already render an arrow icon, so
+   * a leading arrow character in the configurable label (the legacy default
+   * text is "← Назад к категориям") would draw a second arrow. Strip it at
+   * render time; the stored setting is left untouched.
+   */
+  function backLabelText(value, fallback) {
+    const raw = String(value ?? "").trim();
+    const stripped = raw.replace(/^(?:\s*[←⬅⟵⇐])+\s*/u, "").trim();
+    return stripped || fallback;
+  }
+
   function detailToText(detail) {
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail)) {
@@ -746,6 +758,21 @@
     try {
       const parsed = new URL(raw);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+      return parsed.href;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Validate a Telegram profile photo URL for the header avatar (https only). */
+  function safeAvatarUrl(value) {
+    if (typeof value !== "string") return null;
+    const raw = value.trim();
+    if (!raw) return null;
+    if (FORBIDDEN_URL_CHARS_RE.test(raw) || /[\u0000-\u001f]/.test(raw)) return null;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "https:") return null;
       return parsed.href;
     } catch {
       return null;
@@ -2030,9 +2057,9 @@
     el.joinLink.textContent = s.join_button_text || "Вступить в канал";
     el.recheckAccess.textContent = s.recheck_button_text || "Я вступил";
     el.categoriesTitle.textContent = s.categories_title || "Категории";
-    el.backToCategoriesLabel.textContent = s.back_to_categories_text || "← Назад к категориям";
+    el.backToCategoriesLabel.textContent = backLabelText(s.back_to_categories_text, "Назад к категориям");
     el.favoritesTitle.textContent = s.favorites_title_text || "Избранные пункты";
-    el.favoritesBackLabel.textContent = s.favorites_back_text || "Назад";
+    el.favoritesBackLabel.textContent = backLabelText(s.favorites_back_text, "Назад");
     el.adminTitle.textContent = s.admin_title || "Управление";
     el.navFavoritesLabel.textContent = s.favorites_button_text || "Избранное";
     el.navAdminLabel.textContent = s.admin_toggle_text || "Админ";
@@ -2188,7 +2215,33 @@
   function setUserUi(me) {
     const name = String(me?.display_name || "Гость");
     el.userLine.textContent = name;
-    el.userAvatar.textContent = initialsOf(name);
+    // Telegram provides the profile photo in initData (photo_url). Show it in
+    // the header circle when present; fall back to the name initial on error
+    // or when the user has no photo.
+    const tgPhoto = tg?.initDataUnsafe?.user?.photo_url;
+    const photoUrl = safeAvatarUrl(me?.photo_url) || safeAvatarUrl(tgPhoto);
+    if (photoUrl) {
+      const img = h("img", {
+        class: "user-avatar-img",
+        src: photoUrl,
+        alt: "",
+        decoding: "async",
+        referrerpolicy: "no-referrer",
+      });
+      img.addEventListener(
+        "error",
+        () => {
+          el.userAvatar.replaceChildren(document.createTextNode(initialsOf(name)));
+          el.userAvatar.classList.remove("has-photo");
+        },
+        { once: true },
+      );
+      el.userAvatar.replaceChildren(img);
+      el.userAvatar.classList.add("has-photo");
+    } else {
+      el.userAvatar.replaceChildren(document.createTextNode(initialsOf(name)));
+      el.userAvatar.classList.remove("has-photo");
+    }
     const title = me?.username ? `${name} (@${me.username})` : name;
     el.userChip.title = title;
     el.userChip.setAttribute("aria-label", `Профиль: ${title}`);
@@ -3718,7 +3771,7 @@
       const tagActive = Boolean(s.show_tags_enabled && state.selectedTag);
       el.catalogAdminHint.textContent = tagActive
         ? "Сбросьте фильтр по тегу, чтобы менять порядок категорий."
-        : "Перетаскивайте карточки за ручку, чтобы менять порядок категорий.";
+        : "Перетаскивайте карточки, чтобы менять порядок категорий.";
     }
     el.catalogEmpty.replaceChildren();
     el.catalogEmpty.classList.add("hidden");
@@ -3836,7 +3889,7 @@
   function renderFavorites() {
     const s = state.settings;
     el.favoritesTitle.textContent = s.favorites_title_text || "Избранные пункты";
-    el.favoritesBackLabel.textContent = s.favorites_back_text || "Назад";
+    el.favoritesBackLabel.textContent = backLabelText(s.favorites_back_text, "Назад");
     const flat = getFlatItems();
     const map = new Map(flat.map((item) => [Number(item.id), item]));
     const favoriteItems = state.favoriteItemIds.map((id) => map.get(Number(id))).filter(Boolean);
@@ -3899,12 +3952,20 @@
 
   const SORTABLE_OPTIONS = {
     animation: 170,
+    // Touch: long-press (160 ms) starts a drag, so a normal swipe still
+    // scrolls the page and a normal tap still opens the card. Mouse drags
+    // start immediately after a small movement threshold.
     delay: 160,
     delayOnTouchOnly: true,
     forceFallback: true,
     fallbackOnBody: true,
-    fallbackTolerance: 0,
-    touchStartThreshold: 3,
+    fallbackTolerance: 5,
+    touchStartThreshold: 4,
+    // Auto-scroll when dragging near the viewport edge.
+    scroll: true,
+    scrollSensitivity: 90,
+    scrollSpeed: 14,
+    bubbleScroll: true,
     ghostClass: "sortable-ghost",
     chosenClass: "sortable-chosen",
     dragClass: "sortable-drag",
@@ -3922,9 +3983,18 @@
     window.setTimeout(() => {
       state.justDragged = false;
     }, 250);
-    const ids = Array.from(container.querySelectorAll("[data-category-id]"))
-      .map((node) => Number(node.dataset.categoryId))
-      .filter(Number.isFinite);
+    // Only the cards/rows themselves carry the order. Category cards also
+    // contain action buttons with data-category-id (and admin rows carry
+    // several), so a bare [data-category-id] query would send duplicate ids.
+    const selector =
+      source === "admin" ? ".admin-cat-row[data-category-id]" : ".category-card[data-category-id]";
+    const ids = Array.from(
+      new Set(
+        Array.from(container.querySelectorAll(selector))
+          .map((node) => Number(node.dataset.categoryId))
+          .filter(Number.isFinite),
+      ),
+    );
     if (ids.length < 2) return;
     try {
       await api("/api/reorder/categories", {
@@ -3962,8 +4032,11 @@
     if (!canSort) return;
     state.categorySortable = new sortable(el.categories, {
       ...SORTABLE_OPTIONS,
-      handle: ".cat-drag-handle",
       draggable: ".category-card",
+      // Grab the card anywhere (cover, title, grip) and it follows the
+      // pointer; the edit button stays a normal clickable button.
+      filter: "button:not(.cat-drag-handle), a, input, textarea, select",
+      preventOnFilter: false,
       onStart: () => {
         state.justDragged = false;
       },
@@ -4201,7 +4274,7 @@
       state.itemSortable.destroy();
       state.itemSortable = null;
     }
-    el.backToCategoriesLabel.textContent = s.back_to_categories_text || "← Назад к категориям";
+    el.backToCategoriesLabel.textContent = backLabelText(s.back_to_categories_text, "Назад к категориям");
     el.categoryPage.replaceChildren(
       createEmptyState({
         iconName: "folder",
@@ -4322,7 +4395,7 @@
 
     const page = el.categoryPage;
     page.replaceChildren();
-    el.backToCategoriesLabel.textContent = s.back_to_categories_text || "← Назад к категориям";
+    el.backToCategoriesLabel.textContent = backLabelText(s.back_to_categories_text, "Назад к категориям");
 
     /* ---------- Banner hero ---------- */
     const bannerUrl = resolveAssetUrl(category.banner_image);
@@ -6037,8 +6110,11 @@
     if (!canSort) return;
     state.adminCategorySortable = new sortable(el.adminCategoryList, {
       ...SORTABLE_OPTIONS,
-      handle: ".admin-cat-handle",
       draggable: ".admin-cat-row",
+      // Drag the row anywhere (thumb, title, grip); action buttons stay
+      // normal clickable buttons.
+      filter: "button:not(.admin-cat-handle), a, input, textarea, select",
+      preventOnFilter: false,
       onStart: () => {
         state.justDragged = false;
       },
@@ -6085,7 +6161,7 @@
           ? "Добавьте первую категорию, чтобы начать."
           : rawFilter
             ? "Сбросьте фильтр, чтобы менять порядок категорий."
-            : "Порядок категорий можно менять перетаскиванием за ручку — он сразу сохраняется.";
+            : "Порядок категорий можно менять перетаскиванием — потяните карточку (или ручку), и он сохранится сразу.";
     }
     if (!total) {
       el.adminCategoryList.classList.add("hidden");
@@ -6468,6 +6544,12 @@
   async function handleActionClick(actionEl, event) {
     const action = actionEl?.dataset?.action;
     if (!action || action === "drag-handle") return;
+    // A drag ends with a click on the card/row it started on. Swallow that
+    // click so reordering never opens/edits the item that was just moved.
+    if (state.justDragged) {
+      event.preventDefault();
+      return;
+    }
     switch (action) {
       case "open-category":
         event.preventDefault();
