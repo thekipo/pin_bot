@@ -9,10 +9,10 @@
   <title>PinBot</title>
   <link rel="preload" href="/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=20261223" />
+  <link rel="stylesheet" href="/styles.css?v=20261225" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="/vendor/sortable.min.js?v=1.15.6"></script>
-  <script src="/app.js?v=20261223" defer></script>
+  <script src="/app.js?v=20261225" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержимому</a>
@@ -196,6 +196,7 @@
           <button class="admin-tab" id="admin-tab-categories" role="tab" aria-selected="false" aria-controls="admin-panel-categories" tabindex="-1" data-admin-tab="categories" type="button">Категории <span id="admin-tab-cat-count" class="tab-count hidden">0</span></button>
           <button class="admin-tab" id="admin-tab-analytics" role="tab" aria-selected="false" aria-controls="admin-panel-analytics" tabindex="-1" data-admin-tab="analytics" type="button">Аналитика</button>
           <button class="admin-tab" id="admin-tab-appearance" role="tab" aria-selected="false" aria-controls="admin-panel-appearance" tabindex="-1" data-admin-tab="appearance" type="button">Оформление</button>
+          <button class="admin-tab" id="admin-tab-posting" role="tab" aria-selected="false" aria-controls="admin-panel-posting" tabindex="-1" data-admin-tab="posting" type="button">Постинг</button>
           <button class="admin-tab" id="admin-tab-service" role="tab" aria-selected="false" aria-controls="admin-panel-service" tabindex="-1" data-admin-tab="service" type="button">Сервис</button>
         </div>
 
@@ -654,6 +655,59 @@
                 </div>
               </div>
             </form>
+          </section>
+
+          <!-- Channel posting -->
+          <section id="admin-panel-posting" class="admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-posting" tabindex="0">
+            <div class="posting-wrap">
+              <section class="card posting-hero" aria-labelledby="posting-hero-title">
+                <div class="posting-hero-head">
+                  <span class="card-icon"><span class="icon-slot" data-icon="send" data-icon-size="18"></span></span>
+                  <div class="posting-hero-text">
+                    <h2 id="posting-hero-title" class="card-title">Постинг в канал</h2>
+                    <p class="hint">Соберите пост в чате с ботом: медиа, текст с HTML и премиум-эмодзи, кнопка и предпросмотр. Затем опубликуйте сразу или запланируйте дату и время — бот отправит пост в канал.</p>
+                  </div>
+                </div>
+                <div class="posting-actions">
+                  <button id="posting-start-btn" class="btn btn-primary" type="button">
+                    <span class="icon-slot" data-icon="send" data-icon-size="18"></span>
+                    <span>Запланировать пост</span>
+                  </button>
+                  <button id="posting-refresh-btn" class="btn btn-secondary" type="button">
+                    <span class="icon-slot" data-icon="refresh" data-icon-size="16"></span>
+                    <span>Обновить</span>
+                  </button>
+                </div>
+                <p id="posting-bot-hint" class="posting-bot-hint">Откроется чат с ботом — продолжите создание поста там.</p>
+              </section>
+
+              <section class="card posting-how" aria-labelledby="posting-how-title">
+                <div class="posting-how-head">
+                  <span class="card-icon"><span class="icon-slot" data-icon="info" data-icon-size="18"></span></span>
+                  <div class="posting-hero-text">
+                    <h3 id="posting-how-title" class="card-title posting-how-title">Как это работает</h3>
+                    <p class="hint">Пять шагов в чате с ботом — от медиа до публикации.</p>
+                  </div>
+                </div>
+                <ol class="posting-steps">
+                  <li><span class="posting-step-text"><strong>Медиа.</strong> Фото, видео или GIF — либо пост без медиа.</span></li>
+                  <li><span class="posting-step-text"><strong>Текст.</strong> Текст с HTML-разметкой и премиум-эмодзи.</span></li>
+                  <li><span class="posting-step-text"><strong>Кнопка.</strong> Название, ссылка и цвет кнопки под постом.</span></li>
+                  <li><span class="posting-step-text"><strong>Предпросмотр.</strong> Проверьте, как пост выглядит перед публикацией.</span></li>
+                  <li><span class="posting-step-text"><strong>Публикация.</strong> Сразу или по выбранным дате и времени.</span></li>
+                </ol>
+                <p class="posting-note">
+                  <span class="icon-slot" data-icon="info" data-icon-size="15"></span>
+                  <span>Премиум-эмодзи показываются в предпросмотре и в канале, только если Telegram разрешает кастомные эмодзи для бота (боту нужен username, купленный на Fragment). Иначе используется обычный fallback-эмодзи.</span>
+                </p>
+              </section>
+
+              <div class="admin-list-head posting-list-head">
+                <h2 class="card-title">Запланированные и недавние публикации <span id="posting-count" class="pill-count hidden">0</span></h2>
+                <p class="hint">Черновики, запланированные посты и результаты публикаций. Список обновляется при открытии вкладки и при возвращении в Mini App.</p>
+              </div>
+              <div id="posting-posts" class="posting-list" role="region" aria-label="Публикации канала"></div>
+            </div>
           </section>
 
           <!-- Service -->

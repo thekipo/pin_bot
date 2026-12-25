@@ -12,6 +12,7 @@ import {
   deleteStaleBotUploads,
   expireStalePendingUploads,
 } from './repo.js';
+import { cleanupOldChannelPosts } from './channelPosts.js';
 import { nowSeconds } from './util.js';
 
 export async function runCleanup() {
@@ -23,6 +24,7 @@ export async function runCleanup() {
     orphanViews: 0,
     orphanClicks: 0,
     deletedAssets: 0,
+    deletedChannelPosts: 0,
     errors: 0,
   };
 
@@ -65,6 +67,13 @@ export async function runCleanup() {
       const deleted = await cleanupAssetIfUnused(assetUrl, { includeUploadRequests: true });
       if (deleted) summary.deletedAssets += 1;
     }
+  }
+
+  // Channel posting drafts/cancelled rows older than 24h and failed rows older
+  // than 30 days are removed; published history and scheduled posts are kept.
+  const channelPosts = await step('cleanup-channel-posts', () => cleanupOldChannelPosts());
+  if (channelPosts) {
+    summary.deletedChannelPosts = Number(channelPosts.drafts || 0) + Number(channelPosts.failed || 0);
   }
 
   console.log('cleanup summary', summary);

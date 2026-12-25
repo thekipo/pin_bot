@@ -16,6 +16,10 @@
   },
   // Maintenance task: expire stale bot uploads and sweep orphan rows/assets.
   "schedules": {
-    "cleanup": { "task": "cleanup", "cron": "*/30 * * * *" }
+    "cleanup": { "task": "cleanup", "cron": "*/30 * * * *" },
+    // Publish due scheduled channel posts (admin posting composer). The
+    // composer also enqueues an exact-time run for targets within 24h; the
+    // atomic `scheduled -> publishing` claim prevents double posting.
+    "publishPosts": { "task": "publishPosts", "cron": "* * * * *" }
   }
 }

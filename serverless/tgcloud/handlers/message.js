@@ -5,6 +5,7 @@
 //  - /start upload_<token>: admin-only deep link created by createBotUpload;
 //  - photo / image document: store the Telegram file as an asset and complete
 //    the pending upload request, so the Mini App picks it up via polling.
+//  - /post, /posts and the admin-only channel posting composer (postingFlow).
 
 import { api } from 'sdk';
 import { CONFIG } from '../lib/config.js';
@@ -17,6 +18,7 @@ import {
   markBotUploadCompleted,
   markBotUploadFailed,
 } from '../lib/repo.js';
+import { handlePostingCommand, handlePostingMessage } from '../lib/postingFlow.js';
 
 const MSG_OPEN_HINT = 'Открой Mini App для навигации по закрепам.';
 const MSG_UPLOAD_NOT_FOUND = 'Запрос на загрузку не найден или принадлежит другому администратору.';
@@ -171,24 +173,57 @@ export default async function (message) {
   if (!userId || !chatId) return;
 
   const startArg = pickStartArg(message);
+
+  // Channel posting commands / deep links are admin-only and handled before
+  // the generic /start and upload logic. Upload deep links (`upload_…`) are
+  // deliberately left to handleStart below.
+  if (isAdmin(userId)) {
+    try {
+      if (await handlePostingCommand(message, startArg)) return;
+    } catch (error) {
+      console.error('Posting command failed', error);
+      if (startArg && (startArg.startsWith('post') || startArg === 'posts')) return;
+    }
+  }
+
   if (startArg !== null) {
     await handleStart(message, chatId, userId, startArg);
     return;
   }
 
-  // Only media messages can complete an upload; ignore everything else (same
-  // as app/bot.py, whose photo/document handlers return when no pending
-  // request exists).
   const hasPhoto = Array.isArray(message.photo) && message.photo.length > 0;
   const hasDocument = Boolean(message.document);
-  if (!hasPhoto && !hasDocument) return;
+
+  // Text messages never complete a bot upload; they may advance the posting
+  // composer (text, button title/link, custom schedule).
+  if (!hasPhoto && !hasDocument) {
+    if (isAdmin(userId)) {
+      try {
+        await handlePostingMessage(message);
+      } catch (error) {
+        console.error('Posting text message handling failed', error);
+      }
+    }
+    return;
+  }
 
   const pending = await getPendingBotUploadForUser(userId);
-  if (!pending) return;
+  if (pending) {
+    if (hasPhoto) {
+      await handlePhoto(message, chatId, userId, pending);
+    } else {
+      await handleDocument(message, chatId, userId, pending);
+    }
+    return;
+  }
 
-  if (hasPhoto) {
-    await handlePhoto(message, chatId, userId, pending);
-  } else {
-    await handleDocument(message, chatId, userId, pending);
+  // No pending Mini App upload: admin media may be an input for the posting
+  // composer (photo/video/animation; photo is the most common case).
+  if (isAdmin(userId)) {
+    try {
+      if (await handlePostingMessage(message)) return;
+    } catch (error) {
+      console.error('Posting media message handling failed', error);
+    }
   }
 }

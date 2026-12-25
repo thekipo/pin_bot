@@ -131,3 +131,38 @@ export const assets = table(
     createdIdx: index('idx_assets_created_at').on(t.createdAt),
   }),
 );
+
+// Admin-only channel posts (bot composer + scheduled publishing). One row is
+// used both as an editable draft and as the publication record; `step` drives
+// the bot dialog, `status` drives the lifecycle. Message ids let the bot edit
+// or delete its own prompts/preview/control messages in the admin's DM.
+export const channelPosts = table(
+  'channel_posts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    adminId: integer('admin_id').notNull(),
+    status: text('status').notNull().default('draft'),
+    step: text('step').notNull().default('media'),
+    mediaType: text('media_type').notNull().default('none'),
+    mediaFileId: text('media_file_id'),
+    textHtml: text('text_html').notNull().default(''),
+    buttons: json('buttons').notNull().default([]),
+    buttonDraft: json('button_draft'),
+    tzOffsetMinutes: integer('tz_offset_minutes').notNull().default(180),
+    scheduledAt: integer('scheduled_at'),
+    publishedAt: integer('published_at'),
+    publishedMessageId: integer('published_message_id'),
+    previewMessageId: integer('preview_message_id'),
+    controlMessageId: integer('control_message_id'),
+    promptMessageId: integer('prompt_message_id'),
+    errorText: text('error_text'),
+    emojiStripped: boolean('emoji_stripped').notNull().default(false),
+    disableNotification: boolean('disable_notification').notNull().default(false),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+  },
+  (t) => ({
+    adminStatusIdx: index('idx_channel_posts_admin_status').on(t.adminId, t.status),
+    scheduleIdx: index('idx_channel_posts_status_scheduled').on(t.status, t.scheduledAt),
+  }),
+);

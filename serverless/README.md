@@ -10,16 +10,19 @@ SQLite платформы, исходники запускаются в V8-из�
 
 | Путь | Что это |
 |---|---|
-| `tgcloud/schema.js` | Схема БД: `categories`, `items`, `favorites`, `item_views`, `item_click_events`, `settings_kv`, `assets`, `bot_upload_requests` |
-| `tgcloud/lib/` | Общие модули: `config`, `defaults`, `util`, `base64`, `errors`, `auth`, `validation`, `settings`, `repo`, `assets`, `legacy`, `cleanup`, `botname` |
-| `tgcloud/endpoints/` | 24 endpoint'а (`POST /api/<name>`), контракт — в [docs/PORT-SPEC.md](docs/PORT-SPEC.md) §6 |
-| `tgcloud/handlers/message.js` | `/start`, deep-link `upload_<token>`, приём фото/документа от администратора |
-| `tgcloud/tasks/cleanup.js` | Cron-задача (`*/30 * * * *` UTC): истечение заявок на загрузку, очистка сирот и неиспользуемых ассетов |
-| `public/` | Mini App: `index.html`, `app.js`, `styles.css`, локальные шрифты Manrope, локальный SortableJS |
+| `tgcloud/schema.js` | Схема БД: `categories`, `items`, `favorites`, `item_views`, `item_click_events`, `settings_kv`, `assets`, `bot_upload_requests`, `channel_posts` |
+| `tgcloud/lib/` | Общие модули: `config`, `defaults`, `util`, `base64`, `errors`, `auth`, `validation`, `settings`, `repo`, `assets`, `legacy`, `cleanup`, `botname`; постинг: `channelPosts`, `postingFlow`, `postingPanels`, `postText`, `postTime`, `postingRules` |
+| `tgcloud/endpoints/` | 26 endpoint'ов (`POST /api/<name>`): 24 навигации + `startPostFlow` и `listChannelPosts` для админ-постинга; контракт — в [docs/PORT-SPEC.md](docs/PORT-SPEC.md) §6 |
+| `tgcloud/handlers/message.js` | `/start`, `/post`, `/posts`, deep-link `upload_<token>` (загрузка от админа), deep-link `post_<offset>` / `post_open_<id>` (постинг) |
+| `tgcloud/handlers/callback_query.js` | Кнопки постинга в личном чате админа (`p:*`) |
+| `tgcloud/tasks/cleanup.js` | Cron-задача (`*/30 * * * *` UTC): истечение заявок на загрузку, очистка сирот, неиспользуемых ассетов и старых постов |
+| `tgcloud/tasks/publishPosts.js` | Cron-задача (`* * * * *` UTC) + точный enqueue: публикация запланированных постов в канал |
+| `public/` | Mini App: `index.html`, `app.js`, `styles.css`, локальные шрифты Manrope, локальный SortableJS; у админа вкладка «Постинг» |
 | `scripts/export_legacy.py` | Экспорт `pinbot.db` → `seed/legacy-data.json` (read-only, идемпотентно) |
 | `scripts/initdata.py` | Подпись `initData` тестовым ботом для локальных проверок |
 | `tests/harness.py` | Вызов endpoint'ов через cloud `/run` + HTTPS-клиент |
 | `tests/e2e_api.py` | E2E API-тесты на реальной облачной БД (импорт seed, роли, CRUD, избранное/просмотры/статистика, ассеты, bot-upload, cleanup, export/import) |
+| `tests/posting_unit.mjs` | Юнит-тесты чистых модулей постинга (`postText`, `postTime`, `postingRules`), запуск: `node serverless/tests/posting_unit.mjs` |
 | `seed/legacy-data.json` | Снимок данных старого приложения для переноса |
 | `docs/PORT-SPEC.md`, `docs/tgcloud-sdk.md` | Спецификация порта и справочник SDK |
 
@@ -68,6 +71,44 @@ Live-адрес: `https://app7681611405.tgcloud.ai/` (бот `@OnlyDostup_bot`).
 `web_app: https://app7681611405.tgcloud.ai/`); также `/start` присылает кнопку
 «Открыть навигацию». `X-Content-Type-Options: nosniff` платформа добавляет сама
 (в `tgcloud.jsonc` этот заголовок выставлять нельзя — `push` его отклоняет).
+
+## Постинг в канал (админ)
+
+Админ (`adminIds`) создаёт и публикует посты в канал `CONFIG.channelId` прямо из
+личного чата с ботом:
+
+- **Вход:** `/post` в боте, `/posts` — список постов, либо вкладка «Постинг» в
+  админ-разделе Mini App. Вкладка вызывает `startPostFlow` (передаёт смещение
+  часового пояса устройства в минутах от UTC) и открывает бота ссылкой
+  `https://t.me/<бот>?start=post_<offset>`; из списка в Mini App открывается
+  пост (`post_open_<id>`). В боте время планирования вводится в часовом поясе
+  поста; по умолчанию — UTC+3 (`CONFIG.postingDefaultTzOffsetMinutes`).
+- **Сценарий:** тип медиа (фото/видео/анимация/без медиа) → текст → до 5
+  inline-кнопок (текст, URL, цвет `primary`/`success`/`danger` или без) →
+  предпросмотр (то же сообщение, что уйдёт в канал) → «Опубликовать» /
+  «Запланировать» (быстрый выбор или `ДД.ММ.ГГГГ ЧЧ:ММ`). Текст можно прислать
+  готовым HTML (`<b>`, `<i>`, `<u>`, `<s>`, `<a href>`, `<code>`, `<pre>`,
+  `<blockquote>`, `<tg-emoji emoji-id="…">`) или обычным текстом с форматированием
+  Telegram — форматирование из `message.entities` конвертируется в HTML. Ввод
+  валидируется (теги, атрибуты, ссылки, лимиты); невалидный HTML отклоняется.
+  Доступны отмена, «Повторить» для `failed` и отключение уведомления.
+- **Публикация:** `publishPosts` запускается cron `* * * * *` (UTC) и точным
+  enqueue для целей в пределах 24 ч. Строка атомарно захватывается
+  `scheduled → publishing`, поэтому cron и точный запуск не публикуют дважды.
+  Автоповторов нет: ошибка → `failed` + уведомление админу с кнопками
+  «Повторить»/«Отменить». Зависшие `publishing` старше 5 минут возвращаются в
+  `scheduled`/`failed` при следующем запуске. Ссылка на пост:
+  `https://t.me/<канал>/<message_id>`.
+- **Премиум-эмодзи:** бот может отправлять кастомные эмодзи, если у **владельца
+  бота** активна подписка Telegram Premium (дополнительный username на Fragment
+  не требуется). Если Telegram всё же заменил их обычными, в панели показывается
+  предупреждение, а сообщение уходит с fallback-эмодзи.
+- **Хранение и лимиты:** таблица `channel_posts`; `cleanup` удаляет черновики и
+  отменённые старше 24 ч, `failed` — старше 30 дней; `published` и `scheduled`
+  не трогает. Лимиты — `CONFIG.posting*`: текст 4096 / подпись 1024 (в единицах
+  UTF-16), кнопки 5 × 64 символа, URL 2000, планирование от 60 с и до 365 дней.
+- **Проверка:** `node serverless/tests/posting_unit.mjs`; вручную — `/post` в
+  личном чате с ботом (предпросмотр, публикация, планирование).
 
 ## Перенос данных
 

@@ -45,7 +45,7 @@
   const MAX_DESC_LEN = 5000;
   const MAX_TAG_COUNT = 20;
   const MAX_TAG_LEN = 50;
-  const ROUTE_ADMIN_TABS = ["overview", "categories", "analytics", "appearance", "service"];
+  const ROUTE_ADMIN_TABS = ["overview", "categories", "analytics", "appearance", "posting", "service"];
   const ASSET_URL_RE = /^asset:\/\/[a-f0-9]{32}$/;
   const SAFE_TARGET_SELECTOR_RE = /^(#[A-Za-z0-9_-]+|\[data-item-image='\d+'\])$/;
   const FORBIDDEN_URL_CHARS_RE = /["'<>`\\]/;
@@ -210,6 +210,16 @@
     clickStatsFullError: "",
     statsInFlight: { summary: false, full: false },
     statsTimer: null,
+    // channel posting
+    postingPosts: [],
+    postingLoading: false,
+    postingLoaded: false,
+    postingError: "",
+    postingInFlight: false,
+    postingStarting: false,
+    postingBotUsername: "",
+    postingTzOffsetMinutes: null,
+    postingAutoRefreshAt: 0,
     // auth polling
     accessPollTimer: null,
     probingAccess: false,
@@ -334,6 +344,11 @@
     adminCategoryList: $id("admin-category-list"),
     adminCategoriesEmpty: $id("admin-categories-empty"),
     analyticsContent: $id("analytics-content"),
+    postingStartBtn: $id("posting-start-btn"),
+    postingRefreshBtn: $id("posting-refresh-btn"),
+    postingPosts: $id("posting-posts"),
+    postingBotHint: $id("posting-bot-hint"),
+    postingCount: $id("posting-count"),
 
     settingsForm: $id("settings-form"),
     resetSettings: $id("reset-settings"),
@@ -1295,6 +1310,12 @@
     if (first === "bot-uploads" && segments.length === 3 && m === "GET") {
       // /api/bot-uploads/{token}: segments = ["api", "bot-uploads", token]
       return { endpoint: "getBotUpload", input: { token: second } };
+    }
+    if (first === "posting" && second === "start" && segments.length === 3 && m === "POST") {
+      return { endpoint: "startPostFlow", input: payload };
+    }
+    if (first === "posting" && second === "posts" && segments.length === 3 && m === "GET") {
+      return { endpoint: "listChannelPosts", input: {} };
     }
     if (first === "uploads" && second === "cleanup" && segments.length === 3 && m === "POST") {
       return { endpoint: "cleanupAsset", input: payload };
@@ -2776,6 +2797,15 @@
     state.clickStatsError = "";
     state.clickStatsFullError = "";
     state.statsInFlight = { summary: false, full: false };
+    state.postingPosts = [];
+    state.postingLoading = false;
+    state.postingLoaded = false;
+    state.postingError = "";
+    state.postingInFlight = false;
+    state.postingStarting = false;
+    state.postingBotUsername = "";
+    state.postingTzOffsetMinutes = null;
+    state.postingAutoRefreshAt = 0;
     state.adminTab = "overview";
     state.settings = { ...DEFAULT_SETTINGS };
     state.settingsSnapshot = "";
@@ -5450,6 +5480,24 @@
   const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif";
   const FONT_ACCEPT = ".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2";
 
+  /**
+   * Keep the active admin tab visible in the horizontally scrollable tab bar
+   * (it can overflow on narrow phones with six tabs). Adjusts only the tab
+   * bar's own scrollLeft so the page never jumps.
+   */
+  function ensureAdminTabVisible(btn) {
+    const bar = btn?.closest?.(".admin-tabs");
+    if (!bar || bar.clientWidth <= 0) return;
+    const btnRect = btn.getBoundingClientRect();
+    const barRect = bar.getBoundingClientRect();
+    if (!btnRect.width || !barRect.width) return;
+    if (btnRect.left < barRect.left) {
+      bar.scrollLeft = Math.max(0, bar.scrollLeft - (barRect.left - btnRect.left) - 8);
+    } else if (btnRect.right > barRect.right) {
+      bar.scrollLeft += btnRect.right - barRect.right + 8;
+    }
+  }
+
   function syncAdminTabsUi() {
     el.adminTabs.forEach((btn) => {
       const active = btn.dataset.adminTab === state.adminTab;
@@ -5457,6 +5505,8 @@
       btn.setAttribute("aria-selected", active ? "true" : "false");
       btn.tabIndex = active ? 0 : -1;
     });
+    const activeBtn = el.adminTabs.find((btn) => btn.dataset.adminTab === state.adminTab);
+    if (activeBtn) ensureAdminTabVisible(activeBtn);
     ROUTE_ADMIN_TABS.forEach((tab) => {
       const panel = document.getElementById(`admin-panel-${tab}`);
       if (panel) panel.classList.toggle("hidden", tab !== state.adminTab);
@@ -5484,6 +5534,8 @@
     } else if (activeTab === "appearance") {
       if (!isSettingsDirty()) fillSettingsForm();
       updateSettingsDirtyUi();
+    } else if (activeTab === "posting") {
+      openPostingTab();
     } else if (activeTab === "service") {
       renderPendingBotUploads();
       updateDebugLogUi();
@@ -5820,6 +5872,12 @@
         ),
         h(
           "button",
+          { type: "button", class: "btn btn-secondary btn-sm", dataset: { action: "open-admin-tab", tab: "posting" } },
+          icon("send", 15),
+          "Постинг",
+        ),
+        h(
+          "button",
           { type: "button", class: "btn btn-secondary btn-sm", dataset: { action: "open-admin-categories" } },
           icon("grid", 15),
           "Категории",
@@ -5994,6 +6052,497 @@
       return;
     }
     container.replaceChildren(buildAnalyticsContent(state.clickStatsFull));
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Channel posting (admin)
+   * ------------------------------------------------------------------ */
+  const POSTING_STATUS_META = {
+    draft: { label: "Черновик", className: "is-draft", cardClass: "is-draft" },
+    scheduled: { label: "Запланирован", className: "is-scheduled", cardClass: "is-scheduled" },
+    publishing: { label: "Публикуется…", className: "is-publishing", cardClass: "is-publishing" },
+    published: { label: "Опубликован", className: "is-published", cardClass: "is-published" },
+    failed: { label: "Ошибка", className: "is-failed", cardClass: "is-failed" },
+  };
+  const POSTING_MEDIA_LABELS = {
+    none: "Без медиа",
+    photo: "Фото",
+    video: "Видео",
+    animation: "GIF",
+  };
+  // window focus + visibilitychange + pageshow often fire together when the
+  // admin returns from the bot chat; collapse them into one list refresh.
+  const POSTING_RETURN_REFRESH_MS = 1500;
+  const POSTING_PREVIEW_MAX_CHARS = 800;
+
+  function normalizeBotUsername(value) {
+    const raw = String(value || "").trim().replace(/^@+/, "");
+    return /^[A-Za-z0-9_]{3,64}$/.test(raw) ? raw : "";
+  }
+
+  function isPostingTabActive() {
+    return Boolean(
+      canManage() &&
+        state.viewMode === "app" &&
+        state.route?.name === "admin" &&
+        state.adminTab === "posting",
+    );
+  }
+
+  /**
+   * Parse a post timestamp that may be unix seconds, unix ms, an ISO string,
+   * or the server's UTC "YYYY-MM-DD HH:MM:SS" format (formatUtcDateTime).
+   */
+  function parsePostTimestamp(value) {
+    if (value === null || value === undefined || value === "") return null;
+    let ms = null;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      ms = Math.abs(value) < 1e12 ? value * 1000 : value;
+    } else {
+      const raw = String(value).trim();
+      if (!raw) return null;
+      if (/^\d+(?:\.\d+)?$/.test(raw)) {
+        const num = Number(raw);
+        ms = Math.abs(num) < 1e12 ? num * 1000 : num;
+      } else {
+        // A naive date-time (no zone suffix) is parsed by JS as local time,
+        // but the server sends UTC ("2026-12-25 10:00:00"). Normalize to UTC.
+        let iso = raw;
+        const naive = raw.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?)$/);
+        if (naive) iso = `${naive[1]}T${naive[2]}Z`;
+        const parsed = new Date(iso);
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+      }
+    }
+    if (ms === null) return null;
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  /**
+   * Format a timestamp in the post's stored local time. tz_offset_minutes uses
+   * the JS convention sent by /api/posting/start: minutes east of UTC
+   * (e.g. UTC+4 → 240). Falls back to the browser timezone when unknown.
+   */
+  function formatPostDateTime(value, tzOffsetMinutes = null) {
+    const date = parsePostTimestamp(value);
+    if (!date) return "";
+    const offset = hasNumber(tzOffsetMinutes) ? Number(tzOffsetMinutes) : null;
+    if (offset === null || Math.abs(offset) > 24 * 60) {
+      return date.toLocaleString("ru-RU", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
+    const shifted = new Date(date.getTime() + offset * 60_000);
+    const pad = (num) => String(num).padStart(2, "0");
+    // Same wall-clock format as the backend's formatLocalDateTime helper.
+    return `${pad(shifted.getUTCDate())}.${pad(shifted.getUTCMonth() + 1)}.${shifted.getUTCFullYear()} ${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`;
+  }
+
+  function formatTzOffsetLabel(minutes) {
+    if (!hasNumber(minutes)) return "";
+    const total = Math.round(Number(minutes));
+    if (!Number.isFinite(total) || Math.abs(total) > 24 * 60) return "";
+    const sign = total < 0 ? "-" : "+";
+    const abs = Math.abs(total);
+    const hours = Math.floor(abs / 60);
+    const mins = abs % 60;
+    // Matches the backend's formatTzLabel: "UTC+3", "UTC+5:30", "UTC-4".
+    return mins === 0 ? `UTC${sign}${hours}` : `UTC${sign}${hours}:${String(mins).padStart(2, "0")}`;
+  }
+
+  function postingTzFor(post) {
+    if (hasNumber(post?.tz_offset_minutes)) return Number(post.tz_offset_minutes);
+    if (hasNumber(state.postingTzOffsetMinutes)) return Number(state.postingTzOffsetMinutes);
+    return null;
+  }
+
+  function appendTzLabel(text, tzLabel) {
+    if (!text || !tzLabel) return text;
+    if (/(?:UTC|GMT|[+-]\d{2}:?\d{2})/i.test(text)) return text;
+    return `${text} (${tzLabel})`;
+  }
+
+  function buildPostingTimeText(post, tz) {
+    const status = String(post?.status || "draft").toLowerCase();
+    const serverLabel = typeof post?.tz_label === "string" ? post.tz_label.trim() : "";
+    const tzLabel = serverLabel || formatTzOffsetLabel(tz);
+    if (status === "published") {
+      const published = formatPostDateTime(post?.published_at, tz) || formatPostDateTime(post?.updated_at, tz);
+      if (published) return appendTzLabel(`Опубликован: ${published}`, tzLabel);
+    }
+    const labels = {
+      draft: { scheduled: "Создан", created: "Создан" },
+      scheduled: { scheduled: "Запланирован", created: "Создан" },
+      publishing: { scheduled: "Запланирован", created: "Создан" },
+      failed: { scheduled: "Был запланирован", created: "Создан" },
+    };
+    const label = labels[status] || { scheduled: "Обновлён", created: "Создан" };
+    const localRaw = typeof post?.scheduled_at_local === "string" ? post.scheduled_at_local.trim() : "";
+    if (localRaw) return appendTzLabel(`${label.scheduled}: ${localRaw}`, tzLabel);
+    const scheduled = formatPostDateTime(post?.scheduled_at, tz);
+    if (scheduled && status !== "draft") return appendTzLabel(`${label.scheduled}: ${scheduled}`, tzLabel);
+    const created = formatPostDateTime(post?.created_at, tz) || formatPostDateTime(post?.updated_at, tz);
+    if (created) return appendTzLabel(`${label.created}: ${created}`, tzLabel);
+    return "";
+  }
+
+  function postingMediaLabel(mediaType) {
+    const raw = String(mediaType || "none").trim().toLowerCase();
+    return POSTING_MEDIA_LABELS[raw] || "Медиа";
+  }
+
+  function postingButtonsLabel(count) {
+    const num = Math.max(0, Math.round(Number(count) || 0));
+    if (!num) return "Без кнопок";
+    return `${num} ${pluralRu(num, "кнопка", "кнопки", "кнопок")}`;
+  }
+
+  function buildPostingCard(post) {
+    const rawStatus = String(post?.status || "draft").trim().toLowerCase();
+    const status = POSTING_STATUS_META[rawStatus] ? rawStatus : "unknown";
+    const statusMeta = POSTING_STATUS_META[rawStatus] || {
+      label: rawStatus || "Неизвестно",
+      className: "is-unknown",
+      cardClass: "",
+    };
+    const tz = postingTzFor(post);
+    const timeText = buildPostingTimeText({ ...post, status: rawStatus }, tz);
+    const previewRaw = typeof post?.text_preview === "string" ? post.text_preview.trim() : "";
+    const preview = previewRaw ? previewRaw.slice(0, POSTING_PREVIEW_MAX_CHARS) : "Без текста";
+    const textLength = Math.max(0, Math.round(Number(post?.text_length) || 0));
+    const buttonsCount = Math.max(0, Math.round(Number(post?.buttons_count) || 0));
+    const metaPills = [
+      h("span", { class: "meta-pill" }, postingMediaLabel(post?.media_type)),
+      h("span", { class: "meta-pill" }, postingButtonsLabel(buttonsCount)),
+    ];
+    if (textLength > 0) {
+      metaPills.push(
+        h(
+          "span",
+          { class: "meta-pill" },
+          `${formatCount(textLength)} ${pluralRu(textLength, "символ", "символа", "символов")}`,
+        ),
+      );
+    }
+    let errorNode = null;
+    if (rawStatus === "failed") {
+      const errorText =
+        String(post?.error_text || "").trim() ||
+        "Публикация не удалась. Откройте бота, чтобы посмотреть детали и повторить.";
+      errorNode = h("p", { class: "posting-error", role: "alert" }, icon("alert", 15), h("span", {}, errorText));
+    }
+    const actions = [];
+    if (rawStatus === "publishing") {
+      actions.push(
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-secondary btn-sm",
+            disabled: true,
+            "aria-disabled": "true",
+            dataset: { postingAction: "publishing-wait" },
+          },
+          icon("send", 14),
+          "Публикуется…",
+        ),
+      );
+    } else if (rawStatus === "published") {
+      const postUrl = safeLinkUrl(post?.post_url);
+      if (postUrl) {
+        actions.push(
+          h(
+            "a",
+            {
+              class: "btn btn-primary btn-sm",
+              href: postUrl,
+              target: "_blank",
+              rel: "noopener noreferrer",
+              dataset: { postingAction: "open-post" },
+            },
+            icon("arrowUpRight", 14),
+            "Открыть пост",
+          ),
+        );
+      } else {
+        actions.push(
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-secondary btn-sm",
+              disabled: true,
+              "aria-disabled": "true",
+              dataset: { postingAction: "open-post" },
+              title: "Ссылка на пост недоступна",
+            },
+            icon("arrowUpRight", 14),
+            "Открыть пост",
+          ),
+        );
+      }
+    } else {
+      const botLink = safeLinkUrl(post?.open_deep_link);
+      if (botLink) {
+        actions.push(
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-secondary btn-sm",
+              dataset: { postingAction: "open-in-bot" },
+              onClick: () => {
+                openTelegramDeepLink(botLink);
+              },
+            },
+            icon("send", 14),
+            "Открыть в боте",
+          ),
+        );
+      } else {
+        actions.push(
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-secondary btn-sm",
+              disabled: true,
+              "aria-disabled": "true",
+              dataset: { postingAction: "open-in-bot" },
+              title: "Ссылка на бота недоступна",
+            },
+            icon("send", 14),
+            "Открыть в боте",
+          ),
+        );
+      }
+    }
+    const postId = post?.id !== null && post?.id !== undefined ? String(post.id) : "";
+    return h(
+      "article",
+      { class: `posting-card ${statusMeta.cardClass}`.trim(), dataset: { postingId: postId, status } },
+      h(
+        "div",
+        { class: "posting-card-head" },
+        h("span", { class: `posting-status ${statusMeta.className}` }, statusMeta.label),
+        timeText ? h("span", { class: "posting-time" }, timeText) : null,
+      ),
+      h("p", { class: `posting-preview${previewRaw ? "" : " is-placeholder"}` }, preview),
+      h("div", { class: "posting-meta" }, metaPills),
+      errorNode,
+      h("div", { class: "posting-card-actions" }, actions),
+    );
+  }
+
+  function buildPostingSkeleton() {
+    return h(
+      "div",
+      { class: "posting-loading", role: "status", "aria-live": "polite" },
+      h(
+        "div",
+        { class: "posting-loading-head" },
+        h("span", { class: "spinner posting-spinner", "aria-hidden": "true" }),
+        h("span", { class: "posting-loading-text" }, "Загружаем публикации…"),
+      ),
+      h("div", { class: "skeleton posting-skeleton" }),
+      h("div", { class: "skeleton posting-skeleton" }),
+    );
+  }
+
+  function buildPostingEmptyState() {
+    return createEmptyState({
+      iconName: "send",
+      title: "Пока нет публикаций",
+      text: "Нажмите «Запланировать пост», чтобы собрать пост в боте и опубликовать его сразу или по дате и времени.",
+      actionLabel: "Запланировать пост",
+      onAction: () => {
+        void startPostingFlow(el.postingStartBtn);
+      },
+    });
+  }
+
+  function updatePostingHeaderMeta() {
+    const bot = normalizeBotUsername(state.postingBotUsername);
+    if (el.postingBotHint) {
+      el.postingBotHint.textContent = bot
+        ? `Бот для публикации: @${bot}. Нажмите «Запланировать пост» — откроется чат с ботом, продолжите создание поста там.`
+        : "Нажмите «Запланировать пост» — откроется чат с ботом, продолжите создание поста там.";
+    }
+    if (el.postingCount) {
+      const count = state.postingLoaded ? state.postingPosts.length : 0;
+      el.postingCount.textContent = String(count);
+      el.postingCount.classList.toggle("hidden", count === 0);
+    }
+  }
+
+  function renderPostingList() {
+    if (!el.postingPosts) return;
+    const container = el.postingPosts;
+    const posts = Array.isArray(state.postingPosts) ? state.postingPosts : [];
+    container.setAttribute("aria-busy", state.postingLoading ? "true" : "false");
+    if (state.postingLoading && !posts.length) {
+      container.replaceChildren(buildPostingSkeleton());
+      return;
+    }
+    if (state.postingError && !posts.length) {
+      container.replaceChildren(
+        createErrorState({
+          title: "Не удалось загрузить публикации",
+          text: state.postingError,
+          retryLabel: "Повторить",
+          onRetry: () => {
+            void loadPostingPosts();
+          },
+        }),
+      );
+      return;
+    }
+    if (!state.postingLoaded) {
+      container.replaceChildren(buildPostingSkeleton());
+      return;
+    }
+    if (!posts.length) {
+      container.replaceChildren(buildPostingEmptyState());
+      return;
+    }
+    container.replaceChildren(...posts.map((post) => buildPostingCard(post)));
+  }
+
+  function renderPostingPanel() {
+    if (!canManage()) return;
+    updatePostingHeaderMeta();
+    renderPostingList();
+  }
+
+  function openPostingTab() {
+    if (!canManage()) return;
+    // Paint the cached list first, then refresh quietly in the background.
+    if (state.postingLoaded) renderPostingPanel();
+    void loadPostingPosts({ background: state.postingLoaded });
+  }
+
+  async function loadPostingPosts({ background = false } = {}) {
+    if (!canManage() || state.sessionExpired) return false;
+    if (state.postingInFlight) return false;
+    state.postingInFlight = true;
+    const hasPosts = state.postingLoaded && state.postingPosts.length > 0;
+    if (!background) state.postingError = "";
+    // Show the skeleton only when there is no list to keep on screen.
+    if (!hasPosts && !background) {
+      state.postingLoading = true;
+      if (isPostingTabActive()) renderPostingPanel();
+    }
+    try {
+      const payload = await api("/api/posting/posts");
+      const posts = Array.isArray(payload?.posts) ? payload.posts : [];
+      state.postingPosts = posts;
+      const bot = normalizeBotUsername(payload?.bot_username);
+      if (bot) state.postingBotUsername = bot;
+      state.postingLoaded = true;
+      state.postingLoading = false;
+      state.postingError = "";
+      state.postingUpdatedAt = Date.now();
+      if (isPostingTabActive()) {
+        renderPostingPanel();
+        if (background) pulseElement(el.postingPosts);
+      }
+      return true;
+    } catch (error) {
+      state.postingLoading = false;
+      if (!state.sessionExpired) {
+        logDebug("posting-load-error", { error: errorMessage(error) });
+        if (!hasPosts) state.postingError = errorMessage(error);
+        if (isPostingTabActive()) renderPostingPanel();
+        if (!background) showToast(`Не удалось загрузить публикации: ${errorMessage(error)}`, "error");
+      }
+      return false;
+    } finally {
+      state.postingInFlight = false;
+    }
+  }
+
+  async function refreshPostingPosts(btn = null) {
+    if (!canManage() || state.sessionExpired) return;
+    await withBusy(btn, async () => {
+      const ok = await loadPostingPosts({ background: false });
+      if (ok) logDebug("posting-refreshed");
+    });
+  }
+
+  function maybeRefreshPostingOnReturn() {
+    if (!isPostingTabActive() || state.sessionExpired || state.postingInFlight) return;
+    const now = Date.now();
+    if (now - state.postingAutoRefreshAt < POSTING_RETURN_REFRESH_MS) return;
+    state.postingAutoRefreshAt = now;
+    void loadPostingPosts({ background: true });
+  }
+
+  function openTelegramDeepLink(rawUrl) {
+    const url = safeLinkUrl(rawUrl);
+    if (!url) return false;
+    try {
+      if (tg && typeof tg.openTelegramLink === "function") {
+        tg.openTelegramLink(url);
+        return true;
+      }
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    } catch (error) {
+      logDebug("open-telegram-link-error", { error: errorMessage(error) });
+      try {
+        window.open(url, "_blank", "noopener,noreferrer");
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  async function startPostingFlow(btn = null) {
+    if (!canManage() || state.sessionExpired || state.postingStarting) return;
+    state.postingStarting = true;
+    try {
+      await withBusy(btn || el.postingStartBtn, async () => {
+        try {
+          logDebug("posting-start-request");
+          const tzOffset = -new Date().getTimezoneOffset();
+          const payload = await api("/api/posting/start", {
+            method: "POST",
+            body: { tz_offset_minutes: tzOffset },
+          });
+          if (state.sessionExpired) return;
+          const deepLink = safeLinkUrl(payload?.deep_link);
+          if (!deepLink) throw new Error("Сервер не вернул ссылку на бота");
+          const bot = normalizeBotUsername(payload?.bot_username) || state.postingBotUsername;
+          if (bot) state.postingBotUsername = bot;
+          state.postingTzOffsetMinutes = hasNumber(payload?.tz_offset_minutes)
+            ? Number(payload.tz_offset_minutes)
+            : tzOffset;
+          updatePostingHeaderMeta();
+          logDebug("posting-start-created", {
+            bot: bot || undefined,
+            tz: payload?.tz_label || payload?.tz_offset_minutes,
+          });
+          showToast(
+            `Открываю бота${bot ? ` @${bot}` : ""} — продолжите создание поста в чате.`,
+            "info",
+            { duration: 6000 },
+          );
+          openTelegramDeepLink(deepLink);
+        } catch (error) {
+          if (state.sessionExpired) return;
+          logDebug("posting-start-error", { error: errorMessage(error) });
+          showToast(`Не удалось открыть бота для публикации: ${errorMessage(error)}`, "error");
+        }
+      });
+    } finally {
+      state.postingStarting = false;
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -6744,6 +7293,13 @@
       next.focus();
       void switchAdminTab(next.dataset.adminTab);
     });
+    /* Channel posting */
+    el.postingStartBtn?.addEventListener("click", () => {
+      void startPostingFlow(el.postingStartBtn);
+    });
+    el.postingRefreshBtn?.addEventListener("click", () => {
+      void refreshPostingPosts(el.postingRefreshBtn);
+    });
     el.adminCatFilter.addEventListener("input", () => {
       state.adminCategoryFilter = el.adminCatFilter.value;
       renderAdminCategories();
@@ -6829,6 +7385,7 @@
       if (state.viewMode === "app" && Object.keys(state.pendingBotUploads).length) {
         void pollPendingBotUploads();
       }
+      if (state.viewMode === "app") maybeRefreshPostingOnReturn();
     };
     window.addEventListener("focus", onForeground);
     document.addEventListener("visibilitychange", () => {

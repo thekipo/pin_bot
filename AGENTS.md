@@ -18,7 +18,7 @@ PinBot — Telegram Mini App «навигация по полезным пост
 - Админ: Telegram id `502176948` (`serverless/tgcloud/lib/config.js` → `adminIds`).
 - Доступ к каталогу: подписчики канала `@Voronin_PR` (`channelId`); остальные видят экран блокировки.
 - Фронтенд serverless — `serverless/public/` (vanilla JS, без сборки), ходит в API только через `Telegram.WebApp.Serverless.call`.
-- API serverless — 24 endpoint'а в `serverless/tgcloud/endpoints/`; контракт и отличия от FastAPI — в `serverless/docs/PORT-SPEC.md`.
+- API serverless — 26 endpoint'ов в `serverless/tgcloud/endpoints/`: 24 навигации + `startPostFlow`/`listChannelPosts` для админ-постинга; контракт и отличия от FastAPI — в `serverless/docs/PORT-SPEC.md`.
 
 ## Карта репозитория
 
@@ -139,9 +139,16 @@ npx tgcloud tasks         # очередь и расписания (cleanup: */3
 
 ### Бот и вебхук
 
-- `serverless/tgcloud/handlers/message.js`: `/start`, deep-link `upload_<token>` (загрузка фото/документа админом через бота), `allowed updates: message`. Менял handler → `push`, затем `npx tgcloud webhook` = in sync.
+- `serverless/tgcloud/handlers/message.js`: `/start`, `/post`, `/posts`, deep-link `upload_<token>` (загрузка фото/документа админом через бота), deep-link `post_<offset>` / `post_open_<id>`; `handlers/callback_query.js` — кнопки постинга (`p:*`). `allowed updates` включают `message` и `callback_query`. Менял handler → `push`, затем `npx tgcloud webhook` = in sync.
 - Кнопка меню бота настроена на Mini App (`setChatMenuButton`); URL — `CONFIG.webappUrl`. Сменится домен — обновить `webappUrl` и кнопку.
 - `serverless/.tgcloud/test-bot-token` — тестовый бот; не путать с продовым, не печатать.
+
+### Постинг в канал
+
+- Админ-постинг живёт в `lib/postingFlow.js`, `postingPanels.js`, `channelPosts.js`, `postText.js`, `postTime.js`, `postingRules.js`, `endpoints/startPostFlow.js`, `listChannelPosts.js`, `tasks/publishPosts.js`, таблица `channel_posts`. Полное описание — `serverless/README.md` → «Постинг в канал».
+- Запуск: `/post` в личном чате бота или вкладка «Постинг» в Mini App (deep-link `?start=post_<tz_offset_minutes>`). Время планирования — в часовом поясе поста (по умолчанию UTC+3).
+- `publishPosts` — cron `* * * * *` UTC + точный enqueue; захват `scheduled → publishing` атомарный, двойной публикации нет; автоповторов нет, `failed` лечится кнопкой «Повторить».
+- **Премиум-эмодзи:** бот может отправлять кастомные эмодзи, если у **владельца бота** активна подписка Telegram Premium; username на Fragment для этого не нужен. Если Telegram заменил эмодзи обычными, панель показывает предупреждение (`emojiStripped`).
 
 ### Фронтенд (`serverless/public/`)
 

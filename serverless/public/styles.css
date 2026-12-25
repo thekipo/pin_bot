@@ -3107,6 +3107,354 @@ div.item-card {
   resize: vertical;
 }
 
+/* ---------- Channel posting ---------- */
+.posting-wrap {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.posting-hero,
+.posting-how {
+  align-content: start;
+}
+
+.posting-hero {
+  gap: 12px;
+}
+
+.posting-hero-head,
+.posting-how-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.posting-hero-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.posting-hero .card-title,
+.posting-how-title {
+  margin: 0;
+}
+
+.posting-how-title {
+  font-size: 14px;
+}
+
+.posting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.posting-bot-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.posting-how {
+  gap: 10px;
+}
+
+.posting-steps {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: posting-step;
+}
+
+.posting-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  counter-increment: posting-step;
+}
+
+.posting-steps li::before {
+  content: counter(posting-step);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid rgba(124, 108, 255, 0.25);
+  color: var(--accent-2);
+  font-family: var(--font-heading);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.posting-step-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.posting-steps strong {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.posting-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 13px;
+  border: 1px dashed var(--line-strong);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.posting-note .icon-slot {
+  flex: none;
+  display: inline-flex;
+  margin-top: 1px;
+  color: var(--accent-2);
+}
+
+.posting-note > span:last-child {
+  min-width: 0;
+}
+
+.posting-list-head {
+  margin-bottom: 0;
+}
+
+.posting-list-head .card-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.posting-list {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.posting-list .empty-state {
+  margin-top: 0;
+}
+
+.posting-loading {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.posting-loading-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.posting-spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-width: 2px;
+}
+
+.posting-skeleton {
+  height: 126px;
+  border-radius: 18px;
+}
+
+.posting-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(25, 30, 46, 0.9), rgba(16, 20, 31, 0.9));
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.posting-card.is-failed {
+  border-color: rgba(255, 96, 118, 0.32);
+}
+
+.posting-card.is-publishing {
+  border-color: rgba(245, 184, 75, 0.28);
+}
+
+.posting-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.posting-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  font-family: var(--font-heading);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.posting-status::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.posting-status.is-draft {
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.posting-status.is-scheduled {
+  color: var(--accent-2);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.posting-status.is-publishing {
+  color: var(--warning);
+  background: rgba(245, 184, 75, 0.12);
+  border-color: rgba(245, 184, 75, 0.32);
+}
+
+.posting-status.is-publishing::before {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.posting-status.is-published {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: rgba(61, 220, 151, 0.32);
+}
+
+.posting-status.is-failed {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: rgba(255, 96, 118, 0.32);
+}
+
+.posting-status.is-unknown {
+  color: var(--muted);
+}
+
+.posting-time {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.posting-preview {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+
+.posting-preview.is-placeholder {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.posting-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.posting-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 96, 118, 0.3);
+  background: var(--danger-soft);
+  color: #ffb3bd;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.posting-error .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--danger);
+}
+
+.posting-error > span {
+  min-width: 0;
+}
+
+.posting-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 1px;
+}
+
+.posting-card-actions .btn svg {
+  flex: none;
+}
+
 /* ---------- Bottom nav ---------- */
 .bottom-nav {
   position: fixed;

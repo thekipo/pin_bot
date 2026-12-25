@@ -51,6 +51,21 @@ export const CONFIG = {
   // Click dedupe and orphan asset retention.
   clickDedupeWindowSeconds: 5,
   orphanAssetTtlSeconds: 24 * 3600,
+
+  // Admin-only channel posting (bot composer). Text/button limits mirror the
+  // Bot API; the timezone offset is only a fallback for /post started outside
+  // the Mini App (the Mini App sends the device offset in the deep link).
+  postingDefaultTzOffsetMinutes: 180,
+  postingMinScheduleLeadSeconds: 60,
+  postingMaxScheduleDays: 365,
+  postingMaxButtons: 5,
+  postingButtonTextMaxLength: 64,
+  postingButtonUrlMaxLength: 2000,
+  postingTextMaxLength: 4096,
+  postingCaptionMaxLength: 1024,
+  postingDraftTtlSeconds: 24 * 3600,
+  postingFailedTtlSeconds: 30 * 24 * 3600,
+  postingPublishingStaleSeconds: 5 * 60,
 };
 
 export function isAdminUserId(userId) {
